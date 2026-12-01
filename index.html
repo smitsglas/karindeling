@@ -390,7 +390,14 @@ const KarCore = (() => {
 
   function plan(rows, set) {
     const s = { ...DEFAULTS, ...set };
-    rows = rows.map(r => ({ ...r, rank: rankOf(r.type, s) }));
+    // zelfde nummer + glassoort + maat (bijv. beide buitenruiten van triple glas) = één regel
+    const merged = new Map();
+    for (const r of rows) {
+      const k = [r.nr, r.type, r.w, r.h, r.mode].join('|');
+      const m = merged.get(k);
+      if (m) { m.qty += r.qty; m.kg += r.kg; } else merged.set(k, { ...r });
+    }
+    rows = [...merged.values()].map(r => ({ ...r, rank: rankOf(r.type, s) }));
     const up = packUp(upStacks(rows.filter(r => !isFlat(r, s)), s), s);
     const fl = packFlat(rows.filter(r => isFlat(r, s)), s);
     const totals = new Map(); rows.forEach(r => totals.set(key(r), (totals.get(key(r)) || 0) + r.qty));
