@@ -114,7 +114,7 @@ pre{overflow-x:auto}
       <label>Rijen rechtop achter elkaar<input type="number" id="layers" min="1" max="5"></label>
       <label>Max. kg per zijde (0 = geen)<input type="number" id="maxKg" min="0" step="50"></label>
       <label>Ruimte rechtop-stapel<select id="foot"><option value="short">korte zijde</option><option value="w">breedte uit lijst</option></select></label>
-      <label style="grid-column:1/-1">Snijvolgorde (C = met coating, alle coatings)<input type="text" id="order"></label>
+      <label style="grid-column:1/-1">Snijvolgorde (C en S = met coating, alle coatings; ZW = zonwerend)<input type="text" id="order"></label>
       <label>&nbsp;<button type="button" class="ghost" id="reset">Standaard</button></label>
     </div>
   </div>
@@ -191,13 +191,13 @@ const KarCore = (() => {
   }
   // FL04 = 4 mm, FL04C1.1 = 4 mm met coating, FL06 = 6 mm
   function thickOf(r) {
-    const m = String(r.type).match(/FL0*(\d+)/i);
+    const m = String(r.type).match(/^[A-Z]+0*(\d+)/i);   // FL04 = 4 mm, ZW06S70 = 6 mm
     return m ? +m[1] : (r.thick || 4);
   }
-  // plek in de snijvolgorde: FL04C1.1 -> 'FL04C', FL04 -> 'FL04'
+  // plek in de snijvolgorde: FL04C1.1 -> 'FL04C', FL04 -> 'FL04', ZW06S70 -> 'ZW06S' (ZW = zonwerend)
   function rankOf(type, s) {
     const list = String(s.order).toUpperCase().split(/[,;\s]+/).filter(Boolean);
-    const base = (String(type).toUpperCase().match(/^FL\d+C?/) || [''])[0];
+    const base = (String(type).toUpperCase().match(/^[A-Z]+\d+[CS]?/) || [''])[0];   // FL04C1.1 -> FL04C, ZW06S70 -> ZW06S (C/S = coating)
     const i = list.indexOf(base);
     return i < 0 ? list.length : i;
   }
