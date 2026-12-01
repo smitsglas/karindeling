@@ -77,6 +77,13 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .lab .q{font-size:20pt;font-weight:700;margin-top:.5mm}
 .lab.mix .n{font-size:42pt}.lab.mix .t{font-size:19pt;margin-top:.5mm}.lab.mix .o{font-size:19pt;margin-top:1mm}
 .lab .o{font-size:23pt;font-style:italic;margin-top:1mm;white-space:nowrap}
+.ordw{grid-column:1/-1;display:flex;flex-direction:column;gap:6px;font-size:14px}
+#ordBox{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr));gap:6px 12px}
+.orow{display:flex;align-items:center;gap:4px}
+.orow .on{width:1.6em;text-align:right;font-weight:700;font-size:13px}
+.set .orow input{min-height:36px}.set .orow .oc{flex:1 1 100px;min-width:96px;font-weight:600}.set .orow .ot{flex:0 0 62px;width:62px}.orow .om{font-size:12px;flex:none}
+.ob{min-height:36px;min-width:36px;padding:0 6px;background:#fff;color:#16210f;border:1px solid #9fb58c;font-size:16px}.ob:disabled{opacity:.35;cursor:default}.ob.wide{font-size:14px}
+.oadd{display:flex;gap:8px;flex-wrap:wrap}.set .oadd input{flex:1 1 200px;width:auto}
 .warn{color:var(--warn);font-size:13px;font-weight:600}
 table{width:100%;border-collapse:collapse;font-size:14px;background:var(--card);border-radius:10px;overflow:hidden}
 th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
@@ -108,13 +115,19 @@ pre{overflow-x:auto}
       <label>Breedte kar-zijde (mm)<input type="number" id="sideLen" min="500" step="50"></label>
       <label>Rechtop max. korte zijde (mm)<input type="number" id="upShort" min="100" step="50"></label>
       <label>Rechtop max. lange zijde (mm)<input type="number" id="upLong" min="100" step="50"></label>
+      <label>Klein raam rechtop: max. breedte (mm)<input type="number" id="upShort2" min="0" step="50"></label>
+      <label>Klein raam rechtop: max. hoogte (mm)<input type="number" id="upLong2" min="0" step="50"></label>
       <label>Max. stapeldikte (mm glas)<input type="number" id="maxThick" min="4" step="10"></label>
       <label>Gemengde stapel rechtop: max. stuks per soort<input type="number" id="mixMax" min="0"></label>
       <label>Plat: soorten samen tot (stuks per soort)<input type="number" id="flatPerType" min="0"></label>
       <label>Rijen rechtop achter elkaar<input type="number" id="layers" min="1" max="5"></label>
       <label>Max. kg per zijde (0 = geen)<input type="number" id="maxKg" min="0" step="50"></label>
       <label>Ruimte rechtop-stapel<select id="foot"><option value="short">korte zijde</option><option value="w">breedte uit lijst</option></select></label>
-      <label style="grid-column:1/-1">Snijvolgorde (C en S = met coating, alle coatings; ZW = zonwerend)<input type="text" id="order"></label>
+      <div class="ordw"><b>Glassoorten en snijvolgorde</b> <span style="font-size:13px">bovenaan wordt het eerst gesneden · C en S = coating · ZW telt als FL · dikte leeg = uit de code</span>
+        <input type="hidden" id="order"><div id="ordBox"></div>
+        <div class="oadd"><input id="oNew" placeholder="Nieuwe soort, bijv. FL12 of ZW08S" autocomplete="off"><button type="button" id="oAdd">Toevoegen</button></div>
+        <div id="oMiss"></div>
+      </div>
       <label>&nbsp;<button type="button" class="ghost" id="reset">Standaard</button></label>
     </div>
   </div>
@@ -181,16 +194,22 @@ const KarCore = (() => {
     return out;
   }
 
-  const DEFAULTS = { sideLen: 2000, upShort: 1000, upLong: 2000, maxThick: 200, mixMax: 6, flatPerType: 2, layers: 1, maxKg: 0, foot: 'short', order: 'FL04C, FL04, FL05, FL06C, ZW06S, FL06, FL08, FL10', sidesPerCart: 2 };
+  const DEFAULTS = { sideLen: 2000, upShort: 1000, upLong: 2000, upShort2: 1100, upLong2: 1200, thick: {}, maxThick: 200, mixMax: 6, flatPerType: 2, layers: 1, maxKg: 0, foot: 'short', order: 'FL04C, FL04, FL05, FL06C, ZW06S, FL06, FL08, FL10', sidesPerCart: 2 };
 
   function isFlat(r, s) {
     if (r.mode === 'up') return false;
     if (r.mode === 'flat') return true;
     const lo = Math.min(r.w, r.h), hi = Math.max(r.w, r.h);
-    return !(lo <= s.upShort && hi <= s.upLong);
+    // rechtop als hij binnen een van de twee maten valt (bijv. 1000 x 2000 of klein raam 1100 x 1200)
+    const in1 = lo <= s.upShort && hi <= s.upLong;
+    const in2 = s.upShort2 > 0 && s.upLong2 > 0 && lo <= s.upShort2 && hi <= s.upLong2;
+    return !(in1 || in2);
   }
   // FL04 = 4 mm, FL04C1.1 = 4 mm met coating, FL06 = 6 mm
+  let CUR = null;   // instellingen van de lopende berekening (voor eigen glasdiktes)
   function thickOf(r) {
+    const own = CUR && CUR.thick ? (CUR.thick[baseOf(r.type)] || CUR.thick[String(r.type).toUpperCase()]) : 0;
+    if (own > 0) return +own;
     const m = String(r.type).match(/^[A-Z]+0*(\d+)/i);   // FL04 = 4 mm, ZW06S70 = 6 mm
     return m ? +m[1] : (r.thick || 4);
   }
@@ -399,7 +418,7 @@ const KarCore = (() => {
   }
 
   function plan(rows, set) {
-    const s = { ...DEFAULTS, ...set };
+    const s = { ...DEFAULTS, ...set }; CUR = s;
     // zelfde nummer + glassoort + maat (bijv. beide buitenruiten van triple glas) = één regel
     const merged = new Map();
     for (const r of rows) {
@@ -423,7 +442,7 @@ const KarCore = (() => {
     return finalize({ carts, s, totals, pieces: sum(rows, r => r.qty), kg: sum(rows, r => r.kg) });
   }
 
-  return { itemsToLines, parseLines, plan, finalize, moveStack, flipSide, flipStack, mergeStacks, splitStack, isFlat, thickOf, rankOf, DEFAULTS };
+  return { itemsToLines, parseLines, plan, finalize, moveStack, flipSide, flipStack, mergeStacks, splitStack, isFlat, thickOf, rankOf, baseOf, DEFAULTS };
 })();
 
 </script>
@@ -476,9 +495,10 @@ const KarCore = (() => {
 const SAMPLE = {"batch":"","date":"","rows":[]};
 const $ = id => document.getElementById(id);
 const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const KEYS = ['sideLen','upShort','upLong','maxThick','mixMax','flatPerType','layers','maxKg','foot','order'];
+const KEYS = ['sideLen','upShort','upLong','upShort2','upLong2','maxThick','mixMax','flatPerType','layers','maxKg','foot','order'];
 let set = {...KarCore.DEFAULTS}, data = {batch:'', date:'', rows:[]}, last = null, sel = null, manual = false, mergeMode = false, msg2 = '';
 try { Object.assign(set, JSON.parse(localStorage.getItem('karSet6') || '{}')); } catch(e) {}
+set.thick = { ...(set.thick || {}) };   // eigen kopie, standaard blijft leeg
 // oude standaard-snijvolgorde zonder ZW06S bijwerken (eigen aanpassingen blijven staan)
 if (String(set.order).replace(/\s/g,'') === 'FL04C,FL04,FL05,FL06C,FL06,FL08,FL10') set.order = KarCore.DEFAULTS.order;
 
@@ -486,7 +506,28 @@ function loadSample(){
   data = {batch: SAMPLE.batch, date: SAMPLE.date, rows: SAMPLE.rows.map(r => ({nr:r[0], type:r[1], thick:r[2], qty:r[3], w:r[4], h:r[5], kg:r[6], mode:'auto'}))};
   $('sample').textContent = 'Voorbeeld geladen: karlijst ' + SAMPLE.batch + '. Laad een nieuwe PDF om te vervangen.';
 }
-function fillSet(){ for (const k of KEYS) $(k).value = set[k]; }
+function fillSet(){ for (const k of KEYS) $(k).value = set[k]; ordRender(); }
+// ---- glassoorten en snijvolgorde ----
+const ordList = () => String(set.order).toUpperCase().split(/[,;\s]+/).filter(Boolean);
+function ordSave(list){ set.order = list.join(', '); $('order').value = set.order; ordRender(); render(); }
+function ordRender(){
+  set.thick = set.thick || {};
+  $('ordBox').innerHTML = ordList().map((c, i, a) => {
+    const auto = (c.match(/^[A-Z]+0*(\d+)/) || [])[1] || '?';
+    return `<div class="orow"><span class="on">${i + 1}</span><input class="oc" data-i="${i}" value="${esc(c)}" aria-label="Glassoort ${i + 1}"><input class="ot" data-c="${esc(c)}" type="number" min="1" step="1" placeholder="${auto}" value="${esc(set.thick[c] || '')}" aria-label="Dikte ${esc(c)} in mm"><span class="om">mm</span><button type="button" class="ob" data-up="${i}" ${i ? '' : 'disabled'} aria-label="Omhoog">↑</button><button type="button" class="ob" data-down="${i}" ${i < a.length - 1 ? '' : 'disabled'} aria-label="Omlaag">↓</button><button type="button" class="ob" data-del="${i}" aria-label="Verwijder ${esc(c)}">×</button></div>`;
+  }).join('');
+  ordMissing();
+}
+function ordMissing(){
+  const list = ordList(), miss = [];
+  for (const r of data.rows) {
+    const b = KarCore.baseOf(r.type) || String(r.type).toUpperCase();
+    if (!b || list.includes(b) || miss.includes(b)) continue;
+    if (KarCore.rankOf(r.type, set) < list.length) continue;   // bijv. ZW via FL al ingedeeld
+    miss.push(b);
+  }
+  $('oMiss').innerHTML = miss.length ? `<p class="warn" style="margin:8px 0 0">In de lijst maar niet in de snijvolgorde (komt nu achteraan): ${miss.map(m => `<button type="button" class="ob wide" data-addm="${esc(m)}">+ ${esc(m)}</button>`).join(' ')}</p>` : '';
+}
 function readSet(){
   for (const k of KEYS){ const v = $(k).value; set[k] = (k === 'foot' || k === 'order') ? v : Math.max(+$(k).min || 0, +v || 0); }
   set.layers = Math.max(1, set.layers); set.maxThick = Math.max(4, set.maxThick);
@@ -498,7 +539,7 @@ function sideHTML(sd, letter, ci, si){
   const L = set.sideLen;
   const S = Math.max(L, sd.used || 0);           // te breed: tekening schaalt mee, rode lijn op de max. breedte
   const pct = f => Math.min(100, f / S * 100).toFixed(2) + '%';
-  const block = (st, w) => `<div class="st${st.foot > L ? ' o' : ''}${st.id === sel ? ' sel' : ''}${st.flat ? '' : ' u'}" data-id="${esc(st.id)}" draggable="true" role="button" tabindex="0" style="width:${w || pct(st.foot)}" title="Tik om te verplaatsen · "${esc(st.nr)} · ${st.parts.map(p => esc(p.type) + ' ' + p.qty + ' st').join(' + ')} · ${st.thick} mm dik · ${st.foot} mm">${esc(st.nr)}·${st.parts.map(p => p.qty).join('+')}</div>`;
+  const block = (st, w) => `<div class="st${st.foot > L ? ' o' : ''}${st.id === sel ? ' sel' : ''}${st.flat ? '' : ' u'}" data-id="${esc(st.id)}" draggable="true" role="button" tabindex="0" style="width:${w || pct(st.foot)}" title="Tik om te verplaatsen · ${esc(st.nr)} · ${st.parts.map(p => esc(p.type) + ' ' + p.qty + ' st').join(' + ')} · ${st.thick} mm dik · ${st.foot} mm">${esc(st.nr)}·${st.parts.map(p => p.qty).join('+')}</div>`;
   const cols = sd.flat ? [...sd.stacks.reduce((m, st) => m.set(st.col || 0, [...(m.get(st.col || 0) || []), st]), new Map()).values()] : [];
   const rows = sd.flat ? (cols.length ? `<div class="cols">${cols.map(g => { const w = Math.max(...g.map(x => x.foot)); return `<div class="col" style="width:${pct(w)}">${g.map(st => `<div class="lay">${block(st, (st.foot / w * 100).toFixed(2) + '%')}</div>`).join('')}</div>`; }).join('')}</div>` : '') : sd.layers.filter(l => l.stacks.length).map(l => `<div class="lay">${l.stacks.map(st => block(st)).join('')}</div>`).join('');
   const lbls = sd.entries.map(e => `<div class="lbl"><b>${esc(e.nr)}</b><i>${esc(e.type)}</i><br><span class="q">${e.qty}${e.split ? ' van ' + e.total : ''} st</span> · ${e.w}×${e.h}${e.stacks > 1 ? ' · ' + e.stacks + ' stapels' : ''}${e.mixed ? ' · gemengde stapel' : ''}</div>`).join('');
@@ -509,7 +550,7 @@ function sideHTML(sd, letter, ci, si){
 }
 
 function render(){
-  readSet();
+  readSet(); ordMissing();
   last = KarCore.plan(data.rows.filter(r => r.qty > 0), set);
   manual = false; sel = null;
   draw();
@@ -603,8 +644,25 @@ const drop = $('drop');
 ['dragenter','dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('on'); }));
 ['dragleave','drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('on'); }));
 drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) readPdf(f); });
-$('set').addEventListener('input', render);
-$('reset').addEventListener('click', () => { set = {...KarCore.DEFAULTS}; fillSet(); render(); });
+$('set').addEventListener('input', e => { if (!e.target.closest('.ordw')) render(); });
+const ob = $('ordBox');
+ob.addEventListener('change', e => {
+  const list = ordList(), t = e.target;
+  if (t.classList.contains('oc')) { const v = t.value.trim().toUpperCase(); const old = list[+t.dataset.i]; if (!v) list.splice(+t.dataset.i, 1); else { list[+t.dataset.i] = v; if (set.thick[old]) { set.thick[v] = set.thick[old]; delete set.thick[old]; } } ordSave(list); }
+  if (t.classList.contains('ot')) { const v = +t.value; if (v > 0) set.thick[t.dataset.c] = v; else delete set.thick[t.dataset.c]; ordSave(list); }
+});
+ob.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; const list = ordList(), d = b.dataset;
+  if (d.up) { const i = +d.up; [list[i - 1], list[i]] = [list[i], list[i - 1]]; }
+  else if (d.down) { const i = +d.down; [list[i + 1], list[i]] = [list[i], list[i + 1]]; }
+  else if (d.del) { delete set.thick[list[+d.del]]; list.splice(+d.del, 1); }
+  ordSave(list);
+});
+const oAdd = () => { const v = $('oNew').value.trim().toUpperCase(); if (!v) return; const list = ordList(); if (!list.includes(v)) list.push(v); $('oNew').value = ''; ordSave(list); };
+$('oAdd').addEventListener('click', oAdd);
+$('oNew').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); oAdd(); } });
+$('oMiss').addEventListener('click', e => { const b = e.target.closest('[data-addm]'); if (b) { const list = ordList(); list.push(b.dataset.addm); ordSave(list); } });
+$('reset').addEventListener('click', () => { set = {...KarCore.DEFAULTS, thick: {}}; fillSet(); render(); });
 $('tbl').addEventListener('change', e => { const i = e.target.dataset.i; if (i != null){ data.rows[i].mode = e.target.value; render(); } });
 $('tbl').addEventListener('click', e => { const i = e.target.dataset.del; if (i != null){ data.rows.splice(+i, 1); render(); } });
 $('aBtn').addEventListener('click', () => {
