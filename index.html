@@ -181,7 +181,7 @@ const KarCore = (() => {
     return out;
   }
 
-  const DEFAULTS = { sideLen: 2000, upShort: 1000, upLong: 2000, maxThick: 200, mixMax: 6, flatPerType: 2, layers: 1, maxKg: 0, foot: 'short', order: 'FL04C, FL04, FL05, FL06C, FL06, FL08, FL10', sidesPerCart: 2 };
+  const DEFAULTS = { sideLen: 2000, upShort: 1000, upLong: 2000, maxThick: 200, mixMax: 6, flatPerType: 2, layers: 1, maxKg: 0, foot: 'short', order: 'FL04C, FL04, FL05, FL06C, ZW06S, FL06, FL08, FL10', sidesPerCart: 2 };
 
   function isFlat(r, s) {
     if (r.mode === 'up') return false;
@@ -195,11 +195,20 @@ const KarCore = (() => {
     return m ? +m[1] : (r.thick || 4);
   }
   // plek in de snijvolgorde: FL04C1.1 -> 'FL04C', FL04 -> 'FL04', ZW06S70 -> 'ZW06S' (ZW = zonwerend)
+  const baseOf = type => (String(type).toUpperCase().match(/^[A-Z]+\d+[CS]?/) || [''])[0];   // FL04C1.1 -> FL04C, ZW06S70 -> ZW06S (C/S = coating)
   function rankOf(type, s) {
     const list = String(s.order).toUpperCase().split(/[,;\s]+/).filter(Boolean);
-    const base = (String(type).toUpperCase().match(/^[A-Z]+\d+[CS]?/) || [''])[0];   // FL04C1.1 -> FL04C, ZW06S70 -> ZW06S (C/S = coating)
-    const i = list.indexOf(base);
-    return i < 0 ? list.length : i;
+    const base = baseOf(type);
+    let i = list.indexOf(base);
+    if (i >= 0) return i;
+    // ZW (zonwerend) e.d. niet in de lijst: zelfde plek als FL met die dikte, direct erna
+    const m = base.match(/^([A-Z]+)(\d+)([CS]?)$/);
+    if (m && m[1] === 'ZW') {
+      i = list.indexOf('FL' + m[2] + (m[3] ? 'C' : ''));
+      if (i < 0) i = list.indexOf('FL' + m[2]);
+      if (i >= 0) return i + 0.5;
+    }
+    return list.length;
   }
   const groupBy = (arr, f) => { const m = new Map(); for (const a of arr) { const k = f(a); if (!m.has(k)) m.set(k, []); m.get(k).push(a); } return [...m.values()]; };
   const sum = (a, f) => a.reduce((t, x) => t + f(x), 0);
@@ -295,7 +304,8 @@ const KarCore = (() => {
     for (const cart of p.carts) {
       for (const sd of cart) for (const e of sd.entries) { e.total = p.totals.get(key(e)); e.split = sideCount.get(key(e)) > 1; }
       const rank = Math.max(-1, ...cart.map(x => x.rank));
-      cart.ready = rank < 0 ? 'leeg' : (list[rank] || 'overig');
+      const last = cart.flatMap(sideStacks).flatMap(st => st.parts).filter(x => x.rank === rank)[0];
+      cart.ready = rank < 0 ? 'leeg' : (Number.isInteger(rank) && list[rank]) || (last ? baseOf(last.type) : 'overig');
     }
     p.sides = p.carts.flat();
     return p;
@@ -469,6 +479,8 @@ const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 const KEYS = ['sideLen','upShort','upLong','maxThick','mixMax','flatPerType','layers','maxKg','foot','order'];
 let set = {...KarCore.DEFAULTS}, data = {batch:'', date:'', rows:[]}, last = null, sel = null, manual = false, mergeMode = false, msg2 = '';
 try { Object.assign(set, JSON.parse(localStorage.getItem('karSet6') || '{}')); } catch(e) {}
+// oude standaard-snijvolgorde zonder ZW06S bijwerken (eigen aanpassingen blijven staan)
+if (String(set.order).replace(/\s/g,'') === 'FL04C,FL04,FL05,FL06C,FL06,FL08,FL10') set.order = KarCore.DEFAULTS.order;
 
 function loadSample(){
   data = {batch: SAMPLE.batch, date: SAMPLE.date, rows: SAMPLE.rows.map(r => ({nr:r[0], type:r[1], thick:r[2], qty:r[3], w:r[4], h:r[5], kg:r[6], mode:'auto'}))};
