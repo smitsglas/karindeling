@@ -96,6 +96,10 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .in:has(.setd:not([open])) .drop{min-height:110px}
 @media(prefers-reduced-motion:reduce){.setd>summary::before{transition:none}}
 .sbtn{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}.sbtn .ghost{color:#16210f}
+.halfs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:0 12px}.half.off{opacity:.5;cursor:default}
+.half{display:flex;gap:10px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:14px;cursor:pointer;font-size:15px}
+.half input{width:22px;height:22px;margin:1px 0 0;flex:none;accent-color:var(--glass)}
+.side.occ{opacity:.75}.rack.occr{background:repeating-linear-gradient(135deg,var(--frame2),var(--frame2) 8px,transparent 8px,transparent 14px)}
 .warn{color:var(--warn);font-size:13px;font-weight:600}
 table{width:100%;border-collapse:collapse;font-size:14px;background:var(--card);border-radius:10px;overflow:hidden}
 th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
@@ -150,6 +154,10 @@ pre{overflow-x:auto}
 
 <section class="band"><div class="wrap">
   <div class="sum" id="sum"></div>
+  <div class="halfs">
+    <label class="half"><input type="checkbox" id="spoed"> <span><b>Spoedorder</b> — begint altijd met een hele kar en telt niet mee voor de volgende lijst</span></label>
+    <label class="half" id="halfL"><input type="checkbox" id="half"> <span><b>Begin op een halve kar</b> — zijde A is al bezet, de eerste zijde gaat op B <span id="halfWhy" class="mut"></span></span></label>
+  </div>
   <div class="bar"><h2 style="margin:0">Karren</h2><span style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="ghost" id="auto" hidden>Opnieuw automatisch indelen</button><button type="button" id="prt">Afdrukken</button><button type="button" id="copy">Kopieer lijst als tekst</button></span></div>
   <p class="mut" style="margin-top:-4px">Iets schuiven? Tik op een stapel en daarna op de zijde waar hij heen moet. Op de computer kun je hem ook slepen.</p>
   <div class="carts" id="carts"></div>
@@ -348,6 +356,8 @@ const KarCore = (() => {
       cart.ready = rank < 0 ? 'leeg' : (Number.isInteger(rank) && list[rank]) || (last ? baseOf(last.type) : 'overig');
     }
     p.sides = p.carts.flat();
+    const lc = p.carts[p.carts.length - 1];
+    p.endsHalf = !!lc && lc.some(x => !x.occupied && !sideStacks(x).length) && lc.some(x => sideStacks(x).length);   // laatste kar half vol
     return p;
   }
 
@@ -456,7 +466,11 @@ const KarCore = (() => {
     // zijden in snijvolgorde op karren: de kar kan weg zodra de laatste soort erop gesneden is
     const sorted = [...fl, ...up].sort((a, b) => a.rank - b.rank || b.kg - a.kg);
     const carts = [];
-    for (let i = 0; i < sorted.length; i += s.sidesPerCart) carts.push(sorted.slice(i, i + s.sidesPerCart));
+    const emptySide = () => ({ flat: false, stacks: [], layers: Array.from({ length: s.layers }, () => ({ used: 0, stacks: [] })) });
+    // verder op een halve kar van de vorige lijst: zijde A is bezet, de eerste zijde in snijvolgorde komt op B
+    let start = 0;
+    if (s.startHalf && sorted.length) { carts.push([{ ...emptySide(), occupied: true }, sorted[0]]); start = 1; }
+    for (let i = start; i < sorted.length; i += s.sidesPerCart) carts.push(sorted.slice(i, i + s.sidesPerCart));
     // een kar altijd met het volle aantal zijden (lege zijde om naartoe te schuiven)
     const last = carts[carts.length - 1];
     while (last && last.length < s.sidesPerCart) last.push({ flat: false, stacks: [], layers: Array.from({ length: s.layers }, () => ({ used: 0, stacks: [] })) });
@@ -518,6 +532,31 @@ const $ = id => document.getElementById(id);
 const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const KEYS = ['sideLen','upShort','upLong','upShort2','upLong2','upMaxPaneKg','maxThick','mixMax','flatPerType','layers','maxKg','foot','order'];
 let set = {...KarCore.DEFAULTS}, data = {batch:'', date:'', rows:[]}, last = null, sel = null, manual = false, mergeMode = false, msg2 = '';
+// ---- halve kar: per lijst onthouden; een nieuwe lijst neemt over hoe de vorige eindigde ----
+let startHalf = false, spoed = false;
+const lsGet = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch(e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} };
+const spoedList = () => lsGet('karSpoed') || [];
+const isSpoed = b => spoedList().includes(b);
+// einde (hele/halve kar) per lijst, in volgorde van gebruik; spoedorders tellen niet mee
+{ const old = lsGet('karEnd'); if (old && !lsGet('karEnds')) lsSet('karEnds', [old]); }
+function saveEnd(batch, half){
+  let ends = (lsGet('karEnds') || []).filter(x => x.batch !== batch);
+  ends.push({ batch, half }); lsSet('karEnds', ends.slice(-40));
+}
+const prevEnd = batch => (lsGet('karEnds') || []).filter(x => x.batch !== batch && !isSpoed(x.batch)).pop();
+function applyStart(batch){
+  spoed = isSpoed(batch);
+  const st = lsGet('karStart'), end = prevEnd(batch);
+  if (spoed) { startHalf = false; $('halfWhy').textContent = ''; }
+  else if (st && st.batch === batch) { startHalf = !!st.v; $('halfWhy').textContent = ''; }
+  else { startHalf = !!(end && end.half); $('halfWhy').textContent = startHalf ? `(vorige lijst ${end.batch} eindigde met een halve kar)` : ''; lsSet('karStart', { batch, v: startHalf }); }
+  showStart();
+}
+function showStart(){
+  $('spoed').checked = spoed; $('half').checked = startHalf && !spoed; $('half').disabled = spoed;
+  $('halfL').classList.toggle('off', spoed);
+}
 try { Object.assign(set, JSON.parse(localStorage.getItem('karSet6') || '{}')); } catch(e) {}
 set.thick = { ...(set.thick || {}) };   // eigen kopie, standaard blijft leeg
 // oude standaard-snijvolgorde zonder ZW06S bijwerken (eigen aanpassingen blijven staan)
@@ -525,6 +564,7 @@ if (['FL04C,FL04,FL05,FL06C,FL06,FL08,FL10','FL04C,FL04,FL05,FL06C,ZW06S,FL06,FL
 
 function loadSample(){
   data = {batch: SAMPLE.batch, date: SAMPLE.date, rows: SAMPLE.rows.map(r => ({nr:r[0], type:r[1], thick:r[2], qty:r[3], w:r[4], h:r[5], kg:r[6], mode:'auto'}))};
+  applyStart(SAMPLE.batch || '');
   $('sample').textContent = 'Voorbeeld geladen: karlijst ' + SAMPLE.batch + '. Laad een nieuwe PDF om te vervangen.';
 }
 function fillSet(){ for (const k of KEYS) $(k).value = set[k]; ordRender(); }
@@ -557,6 +597,7 @@ function readSet(){
 const kg = v => Math.round(v).toLocaleString('nl-NL') + ' kg';
 
 function sideHTML(sd, letter, ci, si){
+  if (sd.occupied) return `<div class="side occ" data-occ="1"><div class="sh"><span><b>Zijde ${letter}</b> <span class="tag">bezet</span></span><span>al gevuld met de vorige lijst</span></div><div class="rack occr"><div class="lay"></div></div></div>`;
   const L = set.sideLen;
   const S = Math.max(L, sd.used || 0);           // te breed: tekening schaalt mee, rode lijn op de max. breedte
   const pct = f => Math.min(100, f / S * 100).toFixed(2) + '%';
@@ -572,16 +613,17 @@ function sideHTML(sd, letter, ci, si){
 
 function render(){
   readSet(); ordMissing();
-  last = KarCore.plan(data.rows.filter(r => r.qty > 0), set);
+  last = KarCore.plan(data.rows.filter(r => r.qty > 0), { ...set, startHalf: startHalf && !spoed });
   manual = false; sel = null;
   draw();
 }
 function draw(){
+  if (data.rows.length) saveEnd(data.batch || '', !!last.endsHalf);
   const filled = last.sides.filter(s => s.entries.length);
   const flatN = filled.filter(s => s.flat).length;
   $('meta').textContent = data.batch ? `Karlijst ${data.batch}${data.date ? ' · ' + data.date : ''}` : 'Geen lijst geladen.';
   $('sum').innerHTML = [[last.carts.length,'karren'],[filled.length,'zijden'],[flatN,'zijden plat'],[filled.length - flatN,'zijden rechtop'],[last.pieces,'ruiten'],[kg(last.kg),'totaal gewicht']].map(([b,s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('');
-  $('carts').innerHTML = last.carts.length ? last.carts.map((c, i) => `<article class="cart"><h3><span>Kar ${i + 1} <span class="gt">kan weg na ${esc(c.ready)}</span></span><small>${kg(c.reduce((t, s) => t + s.kg, 0))}${c.length === 2 ? ' · verschil ' + kg(Math.abs(c[0].kg - c[1].kg)) : ''}</small></h3>${c.map((sd, j) => sideHTML(sd, 'ABCDEF'[j] || j + 1, i, j)).join('')}</article>`).join('') : '<p class="mut">Nog geen posities. Laad een karlijst-PDF.</p>';
+  $('carts').innerHTML = last.carts.length ? last.carts.map((c, i) => `<article class="cart"><h3><span>Kar ${i + 1} <span class="gt">${c.some(s => s.occupied) ? 'halve kar · ' : ''}kan weg na ${esc(c.ready)}</span></span><small>${kg(c.reduce((t, s) => t + s.kg, 0))}${c.length === 2 && !c.some(s => s.occupied) ? ' · verschil ' + kg(Math.abs(c[0].kg - c[1].kg)) : ''}</small></h3>${c.map((sd, j) => sideHTML(sd, 'ABCDEF'[j] || j + 1, i, j)).join('')}</article>`).join('') : '<p class="mut">Nog geen posities. Laad een karlijst-PDF.</p>';
   $('tbl').tBodies[0].innerHTML = data.rows.map((r, i) => {
     const auto = KarCore.isFlat({...r, mode:'auto'}, set) ? 'plat' : 'rechtop';
     return `<tr><td><b>${esc(r.nr)}</b></td><td>${esc(r.type)}</td><td class="n">${r.qty}</td><td class="n">${r.w} × ${r.h}<br><small class="mut">${KarCore.paneKg(r).toLocaleString('nl-NL', {maximumFractionDigits: 1})} kg/ruit</small></td><td class="n">${kg(r.kg)}</td><td><select data-i="${i}"><option value="auto"${r.mode==='auto'?' selected':''}>auto (${auto})</option><option value="up"${r.mode==='up'?' selected':''}>rechtop</option><option value="flat"${r.mode==='flat'?' selected':''}>plat</option></select></td><td><button type="button" class="ghost" data-del="${i}" aria-label="Verwijder ${esc(r.nr)}">×</button></td></tr>`;
@@ -636,6 +678,7 @@ function asText(){
   last.carts.forEach((c, i) => {
     out.push(`KAR ${i + 1}  (kan weg na ${c.ready})`);
     c.forEach((sd, j) => {
+      if (sd.occupied) { out.push(`  Zijde ${'AB'[j] || j + 1}: bezet (vorige lijst)`); return; }
       out.push(`  Zijde ${'AB'[j] || j + 1} (${sd.flat ? 'plat' : 'rechtop'}, ${Math.round(sd.used)}/${set.sideLen} mm, ${kg(sd.kg)})`);
       sd.entries.forEach(e => out.push(`    ${e.nr.padEnd(6)} ${(e.qty + 'x').padStart(4)} ${e.type.padEnd(9)}${e.split ? ' (van ' + e.total + ')' : ''}  ${e.w}x${e.h}`));
     });
@@ -655,7 +698,7 @@ async function readPdf(file){
     for (let p = 1; p <= doc.numPages; p++){ const tc = await (await doc.getPage(p)).getTextContent(); lines = lines.concat(KarCore.itemsToLines(tc.items)); }
     const d = KarCore.parseLines(lines);
     if (!d.rows.length){ msg.textContent = 'Geen posities gevonden. Is dit de karlijst (niet de stickers)?'; return; }
-    data = d; $('sample').textContent = '';
+    data = d; $('sample').textContent = ''; applyStart(d.batch || '');
     msg.textContent = `${file.name}: ${d.rows.length} regels, ${d.rows.reduce((t, r) => t + r.qty, 0)} ruiten ingelezen.`;
     render();
   } catch(e){ msg.textContent = 'Kon de PDF niet lezen: ' + e.message; }
@@ -710,6 +753,7 @@ const cartsEl = $('carts');
 cartsEl.addEventListener('click', e => {
   const fl = e.target.closest('[data-flip]');
   if (fl){ const s = fl.closest('.side'); last = KarCore.flipSide(last, +s.dataset.c, +s.dataset.s); sel = null; manual = true; draw(); return; }
+  if (e.target.closest('[data-occ]')) return;   // bezette zijde: niets verplaatsen
   const b = e.target.closest('.st'), sd = e.target.closest('.side');
   const selSide = sel && cartsEl.querySelector(`.st[data-id="${CSS.escape(sel)}"]`)?.closest('.side');
   if (b && sel && mergeMode && b.dataset.id !== sel){
@@ -724,9 +768,9 @@ cartsEl.addEventListener('click', e => {
 });
 cartsEl.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('st')){ e.preventDefault(); e.target.click(); } });
 cartsEl.addEventListener('dragstart', e => { const b = e.target.closest('.st'); if (!b) return; sel = b.dataset.id; e.dataTransfer.setData('text/plain', sel); e.dataTransfer.effectAllowed = 'move'; });
-cartsEl.addEventListener('dragover', e => { const sd = e.target.closest('.side'); if (sd && sel){ e.preventDefault(); sd.classList.add('over'); } });
+cartsEl.addEventListener('dragover', e => { const sd = e.target.closest('.side:not(.occ)'); if (sd && sel){ e.preventDefault(); sd.classList.add('over'); } });
 cartsEl.addEventListener('dragleave', e => { const sd = e.target.closest('.side'); if (sd) sd.classList.remove('over'); });
-cartsEl.addEventListener('drop', e => { const sd = e.target.closest('.side'); if (sd && sel){ e.preventDefault(); moveTo(+sd.dataset.c, +sd.dataset.s); } });
+cartsEl.addEventListener('drop', e => { const sd = e.target.closest('.side:not(.occ)'); if (sd && sel){ e.preventDefault(); moveTo(+sd.dataset.c, +sd.dataset.s); } });
 $('mvNew').addEventListener('click', () => moveTo(last.carts.length, 0));
 $('mvMerge').addEventListener('click', () => { mergeMode = !mergeMode; draw(); });
 $('mvFlip').addEventListener('click', () => { last = KarCore.flipStack(last, sel); manual = true; draw(); });
@@ -742,6 +786,15 @@ $('copy').addEventListener('click', async () => {
 });
 try { $('setD').open = localStorage.getItem('karSetOpen') === '1'; } catch(e) {}
 $('setD').addEventListener('toggle', () => { try { localStorage.setItem('karSetOpen', $('setD').open ? '1' : '0'); } catch(e) {} });
+$('spoed').addEventListener('change', () => {
+  const b = data.batch || '', l = spoedList().filter(x => x !== b);
+  spoed = $('spoed').checked; if (spoed) l.push(b);
+  lsSet('karSpoed', l.slice(-40));
+  if (!spoed) { const end = prevEnd(b); startHalf = !!(end && end.half); lsSet('karStart', { batch: b, v: startHalf }); $('halfWhy').textContent = startHalf ? `(vorige lijst ${end.batch} eindigde met een halve kar)` : ''; }
+  if (spoed) $('halfWhy').textContent = '';
+  showStart(); render();
+});
+$('half').addEventListener('change', () => { startHalf = $('half').checked; $('halfWhy').textContent = ''; lsSet('karStart', { batch: data.batch || '', v: startHalf }); render(); });
 const pst = document.createElement('style'); document.head.appendChild(pst);
 function doPrint(mode){
   document.body.classList.toggle('plab', mode === 'lab');
