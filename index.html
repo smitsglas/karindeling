@@ -84,6 +84,17 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .set .orow input{min-height:36px}.set .orow .oc{flex:1 1 100px;min-width:96px;font-weight:600}.set .orow .ot{flex:0 0 62px;width:62px}.orow .om{font-size:12px;flex:none}
 .ob{min-height:36px;min-width:36px;padding:0 6px;background:#fff;color:#16210f;border:1px solid #9fb58c;font-size:16px}.ob:disabled{opacity:.35;cursor:default}.ob.wide{font-size:14px}
 .oadd{display:flex;gap:8px;flex-wrap:wrap}.set .oadd input{flex:1 1 200px;width:auto}
+.setd{align-self:start}.in .drop{align-self:start}
+.setd>summary{list-style:none;cursor:pointer;min-height:48px;display:flex;align-items:center;gap:10px;padding:10px 14px;background:#e9f3df;color:#16210f;border-radius:10px;font-weight:700;font-size:17px}
+.setd>summary::-webkit-details-marker{display:none}
+.setd>summary::before{content:"";width:9px;height:9px;border-right:2.5px solid currentColor;border-bottom:2.5px solid currentColor;transform:rotate(-45deg);transition:transform .15s;margin-right:4px}
+.setd[open]>summary::before{transform:rotate(45deg)}
+.setd>summary span{font-weight:400;font-size:13px;color:#34452a}
+.setd[open]>summary{border-radius:10px 10px 0 0}.setd[open] .set{border-radius:0 0 10px 10px}
+.setd>summary:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.in:has(.setd:not([open])){grid-template-columns:minmax(0,1fr)}
+.in:has(.setd:not([open])) .drop{min-height:110px}
+@media(prefers-reduced-motion:reduce){.setd>summary::before{transition:none}}
 .warn{color:var(--warn);font-size:13px;font-weight:600}
 table{width:100%;border-collapse:collapse;font-size:14px;background:var(--card);border-radius:10px;overflow:hidden}
 th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
@@ -111,6 +122,7 @@ pre{overflow-x:auto}
       <input type="file" id="file" accept="application/pdf,.pdf" hidden>
       <span id="msg"></span>
     </label>
+    <details class="setd" id="setD"><summary>Instellingen <span>maten, stapels en snijvolgorde</span></summary>
     <div class="set" id="set">
       <label>Breedte kar-zijde (mm)<input type="number" id="sideLen" min="500" step="50"></label>
       <label>Rechtop max. korte zijde (mm)<input type="number" id="upShort" min="100" step="50"></label>
@@ -130,6 +142,7 @@ pre{overflow-x:auto}
       </div>
       <label>&nbsp;<button type="button" class="ghost" id="reset">Standaard</button></label>
     </div>
+    </details>
   </div>
 </div></section>
 
@@ -706,6 +719,8 @@ $('copy').addEventListener('click', async () => {
   catch(e){ b.textContent = 'Kopiëren lukte niet'; }
   setTimeout(() => b.textContent = 'Kopieer lijst als tekst', 1800);
 });
+try { $('setD').open = localStorage.getItem('karSetOpen') === '1'; } catch(e) {}
+$('setD').addEventListener('toggle', () => { try { localStorage.setItem('karSetOpen', $('setD').open ? '1' : '0'); } catch(e) {} });
 const pst = document.createElement('style'); document.head.appendChild(pst);
 function doPrint(mode){
   document.body.classList.toggle('plab', mode === 'lab');
