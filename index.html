@@ -129,6 +129,7 @@ pre{overflow-x:auto}
       <label>Rechtop max. lange zijde (mm)<input type="number" id="upLong" min="100" step="50"></label>
       <label>Klein raam rechtop: max. breedte (mm)<input type="number" id="upShort2" min="0" step="50"></label>
       <label>Klein raam rechtop: max. hoogte (mm)<input type="number" id="upLong2" min="0" step="50"></label>
+      <label>Rechtop max. kg per ruit (0 = geen)<input type="number" id="upMaxPaneKg" min="0" step="1"></label>
       <label>Max. stapeldikte (mm glas)<input type="number" id="maxThick" min="4" step="10"></label>
       <label>Gemengde stapel rechtop: max. stuks per soort<input type="number" id="mixMax" min="0"></label>
       <label>Plat: soorten samen tot (stuks per soort)<input type="number" id="flatPerType" min="0"></label>
@@ -207,19 +208,22 @@ const KarCore = (() => {
     return out;
   }
 
-  const DEFAULTS = { sideLen: 2000, upShort: 1000, upLong: 2000, upShort2: 1100, upLong2: 1200, thick: {}, maxThick: 200, mixMax: 6, flatPerType: 2, layers: 1, maxKg: 0, foot: 'short', order: 'FL04C, FL04, FL05, FL06C, ZW06S, FL06, FL08, FL10', sidesPerCart: 2 };
+  const DEFAULTS = { sideLen: 2000, upShort: 1000, upLong: 2000, upShort2: 1100, upLong2: 1200, upMaxPaneKg: 25, thick: {}, maxThick: 200, mixMax: 6, flatPerType: 2, layers: 1, maxKg: 0, foot: 'short', order: 'FL04C, FL04, FL05, FL06C, ZW06S, FL06, FL08, FL10', sidesPerCart: 2 };
 
   function isFlat(r, s) {
     if (r.mode === 'up') return false;
     if (r.mode === 'flat') return true;
     const lo = Math.min(r.w, r.h), hi = Math.max(r.w, r.h);
     // rechtop als hij binnen een van de twee maten valt (bijv. 1000 x 2000 of klein raam 1100 x 1200)
+    // te zware ruit (glas.nl: m2 x mm x 2,5 kg) gaat altijd plat
+    if (s.upMaxPaneKg > 0 && paneKg(r) > s.upMaxPaneKg) return true;
     const in1 = lo <= s.upShort && hi <= s.upLong;
     const in2 = s.upShort2 > 0 && s.upLong2 > 0 && lo <= s.upShort2 && hi <= s.upLong2;
     return !(in1 || in2);
   }
   // FL04 = 4 mm, FL04C1.1 = 4 mm met coating, FL06 = 6 mm
-  let CUR = null;   // instellingen van de lopende berekening (voor eigen glasdiktes)
+  let CUR = null;
+  const paneKg = r => r.w * r.h / 1e6 * thickOf(r) * 2.5;   // gewicht van één ruit volgens glas.nl   // instellingen van de lopende berekening (voor eigen glasdiktes)
   function thickOf(r) {
     const own = CUR && CUR.thick ? (CUR.thick[baseOf(r.type)] || CUR.thick[String(r.type).toUpperCase()]) : 0;
     if (own > 0) return +own;
@@ -458,7 +462,7 @@ const KarCore = (() => {
     return finalize({ carts, s, totals, pieces: sum(rows, r => r.qty), kg: sum(rows, r => r.kg) });
   }
 
-  return { itemsToLines, parseLines, plan, finalize, moveStack, flipSide, flipStack, mergeStacks, splitStack, isFlat, thickOf, rankOf, baseOf, DEFAULTS };
+  return { itemsToLines, parseLines, plan, finalize, moveStack, flipSide, flipStack, mergeStacks, splitStack, isFlat, thickOf, paneKg, rankOf, baseOf, DEFAULTS };
 })();
 
 </script>
@@ -511,7 +515,7 @@ const KarCore = (() => {
 const SAMPLE = {"batch":"","date":"","rows":[]};
 const $ = id => document.getElementById(id);
 const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const KEYS = ['sideLen','upShort','upLong','upShort2','upLong2','maxThick','mixMax','flatPerType','layers','maxKg','foot','order'];
+const KEYS = ['sideLen','upShort','upLong','upShort2','upLong2','upMaxPaneKg','maxThick','mixMax','flatPerType','layers','maxKg','foot','order'];
 let set = {...KarCore.DEFAULTS}, data = {batch:'', date:'', rows:[]}, last = null, sel = null, manual = false, mergeMode = false, msg2 = '';
 try { Object.assign(set, JSON.parse(localStorage.getItem('karSet6') || '{}')); } catch(e) {}
 set.thick = { ...(set.thick || {}) };   // eigen kopie, standaard blijft leeg
@@ -579,7 +583,7 @@ function draw(){
   $('carts').innerHTML = last.carts.length ? last.carts.map((c, i) => `<article class="cart"><h3><span>Kar ${i + 1} <span class="gt">kan weg na ${esc(c.ready)}</span></span><small>${kg(c.reduce((t, s) => t + s.kg, 0))}${c.length === 2 ? ' · verschil ' + kg(Math.abs(c[0].kg - c[1].kg)) : ''}</small></h3>${c.map((sd, j) => sideHTML(sd, 'ABCDEF'[j] || j + 1, i, j)).join('')}</article>`).join('') : '<p class="mut">Nog geen posities. Laad een karlijst-PDF.</p>';
   $('tbl').tBodies[0].innerHTML = data.rows.map((r, i) => {
     const auto = KarCore.isFlat({...r, mode:'auto'}, set) ? 'plat' : 'rechtop';
-    return `<tr><td><b>${esc(r.nr)}</b></td><td>${esc(r.type)}</td><td class="n">${r.qty}</td><td class="n">${r.w} × ${r.h}</td><td class="n">${kg(r.kg)}</td><td><select data-i="${i}"><option value="auto"${r.mode==='auto'?' selected':''}>auto (${auto})</option><option value="up"${r.mode==='up'?' selected':''}>rechtop</option><option value="flat"${r.mode==='flat'?' selected':''}>plat</option></select></td><td><button type="button" class="ghost" data-del="${i}" aria-label="Verwijder ${esc(r.nr)}">×</button></td></tr>`;
+    return `<tr><td><b>${esc(r.nr)}</b></td><td>${esc(r.type)}</td><td class="n">${r.qty}</td><td class="n">${r.w} × ${r.h}<br><small class="mut">${KarCore.paneKg(r).toLocaleString('nl-NL', {maximumFractionDigits: 1})} kg/ruit</small></td><td class="n">${kg(r.kg)}</td><td><select data-i="${i}"><option value="auto"${r.mode==='auto'?' selected':''}>auto (${auto})</option><option value="up"${r.mode==='up'?' selected':''}>rechtop</option><option value="flat"${r.mode==='flat'?' selected':''}>plat</option></select></td><td><button type="button" class="ghost" data-del="${i}" aria-label="Verwijder ${esc(r.nr)}">×</button></td></tr>`;
   }).join('');
   $('auto').hidden = !manual;
   const order = String(data.batch || '').replace(/\s*\(Batch.*$/i, '');
