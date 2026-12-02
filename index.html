@@ -208,7 +208,7 @@ const KarCore = (() => {
     return out;
   }
 
-  const DEFAULTS = { sideLen: 2000, upShort: 1000, upLong: 2000, upShort2: 1100, upLong2: 1200, upMaxPaneKg: 25, thick: {}, maxThick: 200, mixMax: 6, flatPerType: 2, layers: 1, maxKg: 0, foot: 'short', order: 'FL04C, FL04, FL05, FL06C, ZW06S, FL06, FL08, FL10', sidesPerCart: 2 };
+  const DEFAULTS = { sideLen: 2000, upShort: 1000, upLong: 2000, upShort2: 1100, upLong2: 1200, upMaxPaneKg: 25, thick: {}, maxThick: 200, mixMax: 6, flatPerType: 2, layers: 1, maxKg: 0, foot: 'short', order: 'FL04C1.0, FL04C1.1, FL04, FL05, FL06C1.1, ZW06S70, ZW06SN63, ZW06SNS, FL06, FL08, FL10', sidesPerCart: 2 };
 
   function isFlat(r, s) {
     if (r.mode === 'up') return false;
@@ -520,7 +520,7 @@ let set = {...KarCore.DEFAULTS}, data = {batch:'', date:'', rows:[]}, last = nul
 try { Object.assign(set, JSON.parse(localStorage.getItem('karSet6') || '{}')); } catch(e) {}
 set.thick = { ...(set.thick || {}) };   // eigen kopie, standaard blijft leeg
 // oude standaard-snijvolgorde zonder ZW06S bijwerken (eigen aanpassingen blijven staan)
-if (String(set.order).replace(/\s/g,'') === 'FL04C,FL04,FL05,FL06C,FL06,FL08,FL10') set.order = KarCore.DEFAULTS.order;
+if (['FL04C,FL04,FL05,FL06C,FL06,FL08,FL10','FL04C,FL04,FL05,FL06C,ZW06S,FL06,FL08,FL10'].includes(String(set.order).replace(/\s/g,''))) set.order = KarCore.DEFAULTS.order;
 
 function loadSample(){
   data = {batch: SAMPLE.batch, date: SAMPLE.date, rows: SAMPLE.rows.map(r => ({nr:r[0], type:r[1], thick:r[2], qty:r[3], w:r[4], h:r[5], kg:r[6], mode:'auto'}))};
