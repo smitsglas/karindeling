@@ -72,6 +72,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 #labs{display:flex;flex-wrap:wrap;gap:16px}
 .lab{min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;overflow:hidden;padding:2mm 1mm;line-height:1.05}
 .lab .k{font-size:18pt;font-weight:700;border:1.5pt solid #000;border-radius:3pt;padding:1pt 6pt;margin-bottom:2mm;white-space:nowrap}
+#labs[data-k=m] .lab .k{font-size:14pt;border-width:1.2pt;padding:0 5pt;margin-bottom:1.5mm}
+#labs[data-k=s] .lab .k{font-size:11pt;border-width:1pt;border-radius:2pt;padding:0 4pt;margin-bottom:1mm}
 .lab .n{font-size:48pt;font-weight:700;white-space:nowrap}
 .lab .t{font-size:25pt;margin-top:1.5mm;white-space:nowrap}
 .lab .q{font-size:20pt;font-weight:700;margin-top:.5mm}
@@ -146,6 +148,7 @@ pre{overflow-x:auto}
         <div class="oadd"><input id="oNew" placeholder="Nieuwe soort, bijv. FL04C1.0 of FL12" autocomplete="off"><button type="button" id="oAdd">Toevoegen</button></div>
         <div id="oMiss"></div>
       </div>
+      <label>Kar-kadertje op sticker<select id="karSize"><option value="l">groot (18 pt)</option><option value="m">middel (14 pt)</option><option value="s">klein (11 pt)</option></select></label>
       <div class="sbtn"><button type="button" id="saveDef">Opslaan als standaard</button><button type="button" class="ghost" id="reset">Standaard terugzetten</button><button type="button" class="ghost" id="factory">Oorspronkelijke instellingen</button><span id="defMsg" class="mut"></span></div>
     </div>
     </details>
@@ -217,7 +220,7 @@ const KarCore = (() => {
     return out;
   }
 
-  const DEFAULTS = { sideLen: 2000, upShort: 1000, upLong: 2000, upShort2: 1100, upLong2: 1200, upMaxPaneKg: 25, thick: {}, maxThick: 200, mixMax: 6, flatPerType: 2, layers: 1, maxKg: 0, foot: 'short', order: 'FL04C1.0, FL04C1.1, FL04, FL05, FL06C1.1, ZW06S70, ZW06SN63, ZW06SNS, FL06, FL08, FL10', sidesPerCart: 2 };
+  const DEFAULTS = { sideLen: 2000, upShort: 1000, upLong: 2000, upShort2: 1100, upLong2: 1200, upMaxPaneKg: 25, thick: {}, maxThick: 200, mixMax: 6, flatPerType: 2, layers: 1, maxKg: 0, foot: 'short', karSize: 'm', order: 'FL04C1.0, FL04C1.1, FL04, FL05, FL06C1.1, ZW06S70, ZW06SN63, ZW06SNS, FL06, FL08, FL10', sidesPerCart: 2 };
 
   function isFlat(r, s) {
     if (r.mode === 'up') return false;
@@ -530,7 +533,7 @@ const KarCore = (() => {
 const SAMPLE = {"batch":"","date":"","rows":[]};
 const $ = id => document.getElementById(id);
 const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const KEYS = ['sideLen','upShort','upLong','upShort2','upLong2','upMaxPaneKg','maxThick','mixMax','flatPerType','layers','maxKg','foot','order'];
+const KEYS = ['sideLen','upShort','upLong','upShort2','upLong2','upMaxPaneKg','maxThick','mixMax','flatPerType','layers','maxKg','foot','order','karSize'];
 let set = {...KarCore.DEFAULTS}, data = {batch:'', date:'', rows:[]}, last = null, sel = null, manual = false, mergeMode = false, msg2 = '';
 // ---- halve kar: per lijst onthouden; een nieuwe lijst neemt over hoe de vorige eindigde ----
 let startHalf = false, spoed = false;
@@ -590,7 +593,7 @@ function ordMissing(){
   $('oMiss').innerHTML = miss.length ? `<p class="warn" style="margin:8px 0 0">In de lijst maar niet in de snijvolgorde (komt nu achteraan): ${miss.map(m => `<button type="button" class="ob wide" data-addm="${esc(m)}">+ ${esc(m)}</button>`).join(' ')}</p>` : '';
 }
 function readSet(){
-  for (const k of KEYS){ const v = $(k).value; set[k] = (k === 'foot' || k === 'order') ? v : Math.max(+$(k).min || 0, +v || 0); }
+  for (const k of KEYS){ const v = $(k).value; set[k] = (k === 'foot' || k === 'order' || k === 'karSize') ? v : Math.max(+$(k).min || 0, +v || 0); }
   set.layers = Math.max(1, set.layers); set.maxThick = Math.max(4, set.maxThick);
   try { localStorage.setItem('karSet6', JSON.stringify(set)); } catch(e) {}
 }
@@ -647,6 +650,7 @@ function draw(){
   const labHTML = l => l.parts.length > 1
     ? `<div class="lab mix"><span class="k">${esc(l.k)}</span><span class="n">${esc(l.n)}</span>${l.parts.map(x => `<span class="t">${x.qty}× ${esc(x.type)}</span>`).join('')}<span class="o">${esc(l.o)}</span></div>`
     : `<div class="lab"><span class="k">${esc(l.k)}</span><span class="n">${esc(l.n)}</span><span class="t">${l.parts[0].qty}× ${esc(l.parts[0].type)}</span><span class="o">${esc(l.o)}</span></div>`;
+  $('labs').dataset.k = set.karSize || 'm';
   $('labs').innerHTML = sheets.map(sh => `<div class="sheet">${sh.map(labHTML).join('')}</div>`).join('');
   // te lang nummer of te veel regels: tekst stap voor stap kleiner tot hij past
   for (const lab of document.querySelectorAll('#labs .lab')) {
