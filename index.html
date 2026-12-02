@@ -135,9 +135,9 @@ pre{overflow-x:auto}
       <label>Rijen rechtop achter elkaar<input type="number" id="layers" min="1" max="5"></label>
       <label>Max. kg per zijde (0 = geen)<input type="number" id="maxKg" min="0" step="50"></label>
       <label>Ruimte rechtop-stapel<select id="foot"><option value="short">korte zijde</option><option value="w">breedte uit lijst</option></select></label>
-      <div class="ordw"><b>Glassoorten en snijvolgorde</b> <span style="font-size:13px">bovenaan wordt het eerst gesneden · C en S = coating · ZW telt als FL · dikte leeg = uit de code</span>
+      <div class="ordw"><b>Glassoorten en snijvolgorde</b> <span style="font-size:13px">bovenaan wordt het eerst gesneden · volledige code (FL04C1.1) of kort voor alle coatings (FL04C) · ZW telt als FL · dikte leeg = uit de code</span>
         <input type="hidden" id="order"><div id="ordBox"></div>
-        <div class="oadd"><input id="oNew" placeholder="Nieuwe soort, bijv. FL12 of ZW08S" autocomplete="off"><button type="button" id="oAdd">Toevoegen</button></div>
+        <div class="oadd"><input id="oNew" placeholder="Nieuwe soort, bijv. FL04C1.0 of FL12" autocomplete="off"><button type="button" id="oAdd">Toevoegen</button></div>
         <div id="oMiss"></div>
       </div>
       <label>&nbsp;<button type="button" class="ghost" id="reset">Standaard</button></label>
@@ -228,16 +228,19 @@ const KarCore = (() => {
   }
   // plek in de snijvolgorde: FL04C1.1 -> 'FL04C', FL04 -> 'FL04', ZW06S70 -> 'ZW06S' (ZW = zonwerend)
   const baseOf = type => (String(type).toUpperCase().match(/^[A-Z]+\d+[CS]?/) || [''])[0];   // FL04C1.1 -> FL04C, ZW06S70 -> ZW06S (C/S = coating)
+  // plek in de snijvolgorde: eerst de volledige code (FL04C1.1), anders de korte vorm (FL04C = alle FL04-coatings)
   function rankOf(type, s) {
     const list = String(s.order).toUpperCase().split(/[,;\s]+/).filter(Boolean);
-    const base = baseOf(type);
-    let i = list.indexOf(base);
+    const T = String(type).toUpperCase().trim(), base = baseOf(T);
+    let i = list.indexOf(T);
+    if (i < 0) i = list.indexOf(base);
     if (i >= 0) return i;
-    // ZW (zonwerend) e.d. niet in de lijst: zelfde plek als FL met die dikte, direct erna
+    // ZW (zonwerend) niet in de lijst: direct na de FL met dezelfde dikte (en coating)
     const m = base.match(/^([A-Z]+)(\d+)([CS]?)$/);
     if (m && m[1] === 'ZW') {
-      i = list.indexOf('FL' + m[2] + (m[3] ? 'C' : ''));
-      if (i < 0) i = list.indexOf('FL' + m[2]);
+      const find = b => list.findIndex(x => x === b || baseOf(x) === b);
+      i = find('FL' + m[2] + (m[3] ? 'C' : ''));
+      if (i < 0) i = find('FL' + m[2]);
       if (i >= 0) return i + 0.5;
     }
     return list.length;
@@ -534,9 +537,9 @@ function ordRender(){
 function ordMissing(){
   const list = ordList(), miss = [];
   for (const r of data.rows) {
-    const b = KarCore.baseOf(r.type) || String(r.type).toUpperCase();
-    if (!b || list.includes(b) || miss.includes(b)) continue;
-    if (KarCore.rankOf(r.type, set) < list.length) continue;   // bijv. ZW via FL al ingedeeld
+    const b = String(r.type).toUpperCase().trim();   // volledige code voorstellen, bijv. FL04C1.0
+    if (!b || miss.includes(b)) continue;
+    if (KarCore.rankOf(r.type, set) < list.length) continue;   // al ingedeeld (zelf, via korte vorm of ZW via FL)
     miss.push(b);
   }
   $('oMiss').innerHTML = miss.length ? `<p class="warn" style="margin:8px 0 0">In de lijst maar niet in de snijvolgorde (komt nu achteraan): ${miss.map(m => `<button type="button" class="ob wide" data-addm="${esc(m)}">+ ${esc(m)}</button>`).join(' ')}</p>` : '';
