@@ -75,7 +75,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .lab .n{font-size:48pt;font-weight:700;white-space:nowrap}
 .lab .t{font-size:25pt;margin-top:1.5mm;white-space:nowrap}
 .lab .q{font-size:20pt;font-weight:700;margin-top:.5mm}
-.lab.mix .n{font-size:42pt}.lab.mix .t{font-size:19pt;margin-top:.5mm}.lab.mix .o{font-size:19pt;margin-top:1mm}
+.lab.mix .n{font-size:48pt}.lab.mix .t{font-size:19pt;margin-top:.5mm}.lab.mix .o{font-size:19pt;margin-top:1mm}
 .lab .o{font-size:23pt;font-style:italic;margin-top:1mm;white-space:nowrap}
 .ordw{grid-column:1/-1;display:flex;flex-direction:column;gap:6px;font-size:14px}
 #ordBox{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr));gap:6px 12px}
@@ -95,6 +95,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .in:has(.setd:not([open])){grid-template-columns:minmax(0,1fr)}
 .in:has(.setd:not([open])) .drop{min-height:110px}
 @media(prefers-reduced-motion:reduce){.setd>summary::before{transition:none}}
+.sbtn{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px}.sbtn .ghost{color:#16210f}
 .warn{color:var(--warn);font-size:13px;font-weight:600}
 table{width:100%;border-collapse:collapse;font-size:14px;background:var(--card);border-radius:10px;overflow:hidden}
 th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
@@ -141,7 +142,7 @@ pre{overflow-x:auto}
         <div class="oadd"><input id="oNew" placeholder="Nieuwe soort, bijv. FL04C1.0 of FL12" autocomplete="off"><button type="button" id="oAdd">Toevoegen</button></div>
         <div id="oMiss"></div>
       </div>
-      <label>&nbsp;<button type="button" class="ghost" id="reset">Standaard</button></label>
+      <div class="sbtn"><button type="button" id="saveDef">Opslaan als standaard</button><button type="button" class="ghost" id="reset">Standaard terugzetten</button><button type="button" class="ghost" id="factory">Oorspronkelijke instellingen</button><span id="defMsg" class="mut"></span></div>
     </div>
     </details>
   </div>
@@ -562,7 +563,7 @@ function sideHTML(sd, letter, ci, si){
   const block = (st, w) => `<div class="st${st.foot > L ? ' o' : ''}${st.id === sel ? ' sel' : ''}${st.flat ? '' : ' u'}" data-id="${esc(st.id)}" draggable="true" role="button" tabindex="0" style="width:${w || pct(st.foot)}" title="Tik om te verplaatsen · ${esc(st.nr)} · ${st.parts.map(p => esc(p.type) + ' ' + p.qty + ' st').join(' + ')} · ${st.thick} mm dik · ${st.foot} mm">${esc(st.nr)}·${st.parts.map(p => p.qty).join('+')}</div>`;
   const cols = sd.flat ? [...sd.stacks.reduce((m, st) => m.set(st.col || 0, [...(m.get(st.col || 0) || []), st]), new Map()).values()] : [];
   const rows = sd.flat ? (cols.length ? `<div class="cols">${cols.map(g => { const w = Math.max(...g.map(x => x.foot)); return `<div class="col" style="width:${pct(w)}">${g.map(st => `<div class="lay">${block(st, (st.foot / w * 100).toFixed(2) + '%')}</div>`).join('')}</div>`; }).join('')}</div>` : '') : sd.layers.filter(l => l.stacks.length).map(l => `<div class="lay">${l.stacks.map(st => block(st)).join('')}</div>`).join('');
-  const lbls = sd.entries.map(e => `<div class="lbl"><b>${esc(e.nr)}</b><i>${esc(e.type)}</i><br><span class="q">${e.qty}${e.split ? ' van ' + e.total : ''} st</span> · ${e.w}×${e.h}${e.stacks > 1 ? ' · ' + e.stacks + ' stapels' : ''}${e.mixed ? ' · gemengde stapel' : ''}</div>`).join('');
+  const lbls = sd.entries.map(e => `<div class="lbl"><b>${esc(e.nr)}</b><span class="q">${e.qty}×</span> <i>${esc(e.type)}</i>${e.split ? ` <span class="q">(van ${e.total})</span>` : ''}<br>${e.w}×${e.h}${e.stacks > 1 ? ' · ' + e.stacks + ' stapels' : ''}${e.mixed ? ' · gemengde stapel' : ''}</div>`).join('');
   const warn = (sd.over ? `<div class="warn">Let op: past niet binnen ${L} mm.</div>` : '') + (sd.heavy ? `<div class="warn">Let op: zwaarder dan ${kg(set.maxKg)}.</div>` : '') + (sd.thickWarn ? `<div class="warn">Let op: stapel dikker dan ${set.maxThick} mm glas.</div>` : '') + (sd.mixWarn ? `<div class="warn">Let op: gemengde stapel met meer dan ${set.mixMax} stuks van een soort.</div>` : '');
   const empty = !sd.entries.length;
   return `<div class="side${sel ? ' tgt' : ''}" data-c="${ci}" data-s="${si}"><div class="sh"><span><b>Zijde ${letter}</b> ${empty ? '<span class="tag">leeg</span>' : `<button type="button" class="tag flip${sd.orient === 'plat' ? ' f' : sd.orient === 'mix' ? ' m' : ''}" data-flip="1" title="Tik om de hele zijde ${sd.orient === 'rechtop' ? 'plat' : 'rechtop'} te zetten">${sd.orient === 'mix' ? 'plat + rechtop' : sd.orient} ⇄</button> <span class="tag">${esc(sd.tk)}</span>`}</span><span>${sd.pieces} st · ${Math.round(sd.used)} / ${L} mm · ${kg(sd.kg)}</span></div>
@@ -603,12 +604,13 @@ function draw(){
   $('labCnt').textContent = labs.length ? `(${labs.length} stuks, ${sheets.length} vel)` : '';
   const labHTML = l => l.parts.length > 1
     ? `<div class="lab mix"><span class="k">${esc(l.k)}</span><span class="n">${esc(l.n)}</span>${l.parts.map(x => `<span class="t">${x.qty}× ${esc(x.type)}</span>`).join('')}<span class="o">${esc(l.o)}</span></div>`
-    : `<div class="lab"><span class="k">${esc(l.k)}</span><span class="n">${esc(l.n)}</span><span class="t">${esc(l.parts[0].type)}</span><span class="o">${esc(l.o)}</span></div>`;
+    : `<div class="lab"><span class="k">${esc(l.k)}</span><span class="n">${esc(l.n)}</span><span class="t">${l.parts[0].qty}× ${esc(l.parts[0].type)}</span><span class="o">${esc(l.o)}</span></div>`;
   $('labs').innerHTML = sheets.map(sh => `<div class="sheet">${sh.map(labHTML).join('')}</div>`).join('');
   // te lang nummer of te veel regels: tekst stap voor stap kleiner tot hij past
   for (const lab of document.querySelectorAll('#labs .lab')) {
     for (const el of lab.children) { let f = parseFloat(getComputedStyle(el).fontSize), n = 0; while (el.scrollWidth > lab.clientWidth - 4 && n++ < 30) el.style.fontSize = (f *= 0.94) + 'px'; }
-    let n = 0; while (lab.scrollHeight > lab.clientHeight + 1 && n++ < 15) for (const el of lab.children) el.style.fontSize = parseFloat(getComputedStyle(el).fontSize) * 0.95 + 'px';
+    // te hoog: alleen de overige regels kleiner, het nummer blijft groot (leesbaar op afstand)
+    let n = 0; while (lab.scrollHeight > lab.clientHeight + 1 && n++ < 25) for (const el of lab.children) if (!el.classList.contains('n')) el.style.fontSize = parseFloat(getComputedStyle(el).fontSize) * 0.94 + 'px';
   }
   const st = sel && last.sides.flatMap(sd => sd.flat ? sd.stacks : sd.layers.flatMap(l => l.stacks)).find(x => x.id === sel);
   $('mv').hidden = !st;
@@ -635,7 +637,7 @@ function asText(){
     out.push(`KAR ${i + 1}  (kan weg na ${c.ready})`);
     c.forEach((sd, j) => {
       out.push(`  Zijde ${'AB'[j] || j + 1} (${sd.flat ? 'plat' : 'rechtop'}, ${Math.round(sd.used)}/${set.sideLen} mm, ${kg(sd.kg)})`);
-      sd.entries.forEach(e => out.push(`    ${e.nr.padEnd(6)} ${e.type.padEnd(9)} ${String(e.qty).padStart(3)} st${e.split ? ' (van ' + e.total + ')' : ''}  ${e.w}x${e.h}`));
+      sd.entries.forEach(e => out.push(`    ${e.nr.padEnd(6)} ${(e.qty + 'x').padStart(4)} ${e.type.padEnd(9)}${e.split ? ' (van ' + e.total + ')' : ''}  ${e.w}x${e.h}`));
     });
     out.push('');
   });
@@ -682,7 +684,19 @@ const oAdd = () => { const v = $('oNew').value.trim().toUpperCase(); if (!v) ret
 $('oAdd').addEventListener('click', oAdd);
 $('oNew').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); oAdd(); } });
 $('oMiss').addEventListener('click', e => { const b = e.target.closest('[data-addm]'); if (b) { const list = ordList(); list.push(b.dataset.addm); ordSave(list); } });
-$('reset').addEventListener('click', () => { set = {...KarCore.DEFAULTS, thick: {}}; fillSet(); render(); });
+// eigen standaard: bewaard in deze browser, 'Standaard terugzetten' gebruikt die als hij er is
+const myDef = () => { try { return JSON.parse(localStorage.getItem('karMyDefault') || 'null'); } catch(e) { return null; } };
+const defMsg = t => { $('defMsg').textContent = t; clearTimeout(defMsg.t); defMsg.t = setTimeout(() => $('defMsg').textContent = '', 3000); };
+$('saveDef').addEventListener('click', () => {
+  readSet();
+  try { localStorage.setItem('karMyDefault', JSON.stringify(set)); defMsg('Opgeslagen als jouw standaard.'); } catch(e) { defMsg('Opslaan lukte niet in deze browser.'); }
+});
+$('reset').addEventListener('click', () => {
+  const d = myDef();
+  set = d ? { ...KarCore.DEFAULTS, ...d, thick: { ...(d.thick || {}) } } : { ...KarCore.DEFAULTS, thick: {} };
+  fillSet(); render(); defMsg(d ? 'Jouw standaard teruggezet.' : 'Nog geen eigen standaard: oorspronkelijke instellingen gebruikt.');
+});
+$('factory').addEventListener('click', () => { set = { ...KarCore.DEFAULTS, thick: {} }; fillSet(); render(); defMsg('Oorspronkelijke instellingen teruggezet (jouw standaard blijft bewaard).'); });
 $('tbl').addEventListener('change', e => { const i = e.target.dataset.i; if (i != null){ data.rows[i].mode = e.target.value; render(); } });
 $('tbl').addEventListener('click', e => { const i = e.target.dataset.del; if (i != null){ data.rows.splice(+i, 1); render(); } });
 $('aBtn').addEventListener('click', () => {
