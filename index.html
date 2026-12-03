@@ -244,7 +244,8 @@ const KarCore = (() => {
   let CUR = null;
   const paneKg = r => r.w * r.h / 1e6 * thickOf(r) * 2.5;   // gewicht van één ruit volgens glas.nl   // instellingen van de lopende berekening (voor eigen glasdiktes)
   function thickOf(r) {
-    const own = CUR && CUR.thick ? (CUR.thick[baseOf(r.type)] || CUR.thick[String(r.type).toUpperCase()]) : 0;
+    let own = 0;
+    if (CUR && CUR.thick) { const T = norm(r.type), B = norm(baseOf(r.type)); for (const [k, v] of Object.entries(CUR.thick)) { if (norm(k) === T) { own = v; break; } if (norm(k) === B) own = v; } }
     if (own > 0) return +own;
     // gelaagd: 44.2 = 4 + 4 mm glas + 2 folies van 0,38 mm (1010.2 = 10 + 10, 64.2 = 6 + 4)
     const g = String(r.type).match(/^[A-Z]*([1-9]\d{1,3})\.(\d)/i);
@@ -255,16 +256,18 @@ const KarCore = (() => {
   // plek in de snijvolgorde: FL04C1.1 -> 'FL04C', FL04 -> 'FL04', ZW06S70 -> 'ZW06S' (ZW = zonwerend)
   const baseOf = type => (String(type).toUpperCase().match(/^[A-Z]+\d+[CS]?/) || [''])[0];   // FL04C1.1 -> FL04C, ZW06S70 -> ZW06S (C/S = coating)
   // plek in de snijvolgorde: eerst de volledige code (FL04C1.1), anders de korte vorm (FL04C = alle FL04-coatings)
+  // voorloopnul maakt niet uit: ZW6S70 = ZW06S70, FL4 = FL04
+  const norm = t => String(t).toUpperCase().trim().replace(/^([A-Z]+)0+(\d)/, '$1$2');
   function rankOf(type, s) {
-    const list = String(s.order).toUpperCase().split(/[,;\s]+/).filter(Boolean);
-    const T = String(type).toUpperCase().trim(), base = baseOf(T);
+    const list = String(s.order).split(/[,;\s]+/).filter(Boolean).map(norm);
+    const T = norm(type), base = norm(baseOf(T));
     let i = list.indexOf(T);
     if (i < 0) i = list.indexOf(base);
     if (i >= 0) return i;
     // ZW (zonwerend) niet in de lijst: direct na de FL met dezelfde dikte (en coating)
     const m = base.match(/^([A-Z]+)(\d+)([CS]?)$/);
     if (m && m[1] === 'ZW') {
-      const find = b => list.findIndex(x => x === b || baseOf(x) === b);
+      const find = b => list.findIndex(x => x === b || norm(baseOf(x)) === b);
       i = find('FL' + m[2] + (m[3] ? 'C' : ''));
       if (i < 0) i = find('FL' + m[2]);
       if (i >= 0) return i + 0.5;
@@ -324,7 +327,12 @@ const KarCore = (() => {
     const side = stacks => { stacks.sort((a, b) => b.foot - a.foot); const used = Math.max(...stacks.map(x => x.foot)); sides.push({ flat: true, stacks, kg: sum(stacks, x => x.kg), used, over: used > s.sideLen, rank: Math.max(...stacks.map(x => x.rank)) }); };
     const foot = r => Math.max(r.w, r.h);
     for (const g of groupBy(rows, r => r.nr)) {
-      if (g.every(r => r.qty <= s.flatPerType)) { side(g.map(r => mk(r.nr, true, [part(r, r.qty)], foot(r)))); continue; }
+      if (g.every(r => r.qty <= s.flatPerType)) {
+        // van elke soort weinig: alle soorten samen op één (gemengde) stapel, als hij niet te dik wordt
+        if (g.length > 1 && sum(g, r => r.qty * thickOf(r)) <= s.maxThick) side([mk(g[0].nr, true, g.map(r => part(r, r.qty)), Math.max(...g.map(foot)))]);
+        else side(g.map(r => mk(r.nr, true, [part(r, r.qty)], foot(r))));
+        continue;
+      }
       for (const r of g) {
         const per = Math.max(1, Math.floor(s.maxThick / thickOf(r)));
         let left = r.qty;
