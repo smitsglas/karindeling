@@ -662,8 +662,8 @@ function draw(){
     const k = `Kar ${i + 1} · ${'ABCDEF'[j] || j + 1}`, seen = new Map();
     for (const st of (sd.flat ? sd.stacks : sd.layers.flatMap(l => l.stacks))) {
       // gemengde stapel: één sticker met alle soorten en aantallen (bijv. 1+1)
-      const id = st.nr + '|' + st.parts.map(x => x.type).join('+') + (st.parts.length > 1 ? '|' + st.id : '');
-      if (!seen.has(id)) seen.set(id, { k, n: st.nr, o: order, parts: st.parts.map(x => ({ type: x.type, qty: 0 })) });
+      const id = st.nr + '|' + st.parts.map(x => x.type).join('+') + '|' + (st.flat ? 'p' : 'r') + (st.parts.length > 1 ? '|' + st.id : '');
+      if (!seen.has(id)) seen.set(id, { k: `${k} · ${st.flat ? 'plat' : 'recht'}`, n: st.nr, o: order, parts: st.parts.map(x => ({ type: x.type, qty: 0 })) });
       const l = seen.get(id); st.parts.forEach((x, m) => l.parts[m].qty += x.qty);
     }
     [...seen.values()].sort((a, b) => a.n.localeCompare(b.n, 'nl', { numeric: true })).forEach(l => labs.push(l));
