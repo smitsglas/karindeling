@@ -73,9 +73,9 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .lab{min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;overflow:hidden;padding:1mm;line-height:1.05}
 /* eerste vel: lichte kniplijnen over het midden (vellen op elkaar leggen en in één keer knippen) */
 .sheet{position:relative}
-.sheet.cut::before,.sheet.cut::after{content:"";position:absolute;pointer-events:none}
-.sheet.cut::before{left:49.5mm;top:0;bottom:0;border-left:.3mm dashed #b5b5b5}
-.sheet.cut::after{top:60mm;left:0;right:0;border-top:.3mm dashed #b5b5b5}
+.sheet.cut::before,.sheet.cut::after{content:"";position:absolute;pointer-events:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.sheet.cut::before{left:49.5mm;top:0;bottom:0;margin-left:-.25mm;border-left:.5mm dashed #555}
+.sheet.cut::after{top:60mm;left:0;right:0;margin-top:-.25mm;border-top:.5mm dashed #555}
 .lab .k{font-size:18pt;font-weight:700;border:1.5pt solid #000;border-radius:3pt;padding:1pt 6pt;margin-bottom:2mm;white-space:nowrap}
 #labs[data-k=m] .lab .k{font-size:14pt;border-width:1.2pt;padding:0 5pt;margin-bottom:1.5mm}
 #labs[data-k=s] .lab .k{font-size:11pt;border-width:1pt;border-radius:2pt;padding:0 4pt;margin-bottom:1mm}
