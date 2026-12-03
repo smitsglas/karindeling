@@ -347,6 +347,12 @@ const KarCore = (() => {
     return sides;
   }
 
+  // nummers die plat op meer dan één zijde van dezelfde kar liggen
+  function flatClash(cart) {
+    const seen = new Map(), clash = new Set();
+    cart.forEach((sd, j) => { for (const st of sideStacks(sd)) if (st.flat) { if (seen.has(st.nr) && seen.get(st.nr) !== j) clash.add(st.nr); seen.set(st.nr, j); } });
+    return [...clash];
+  }
   const sideStacks = sd => sd.flat ? sd.stacks : sd.layers.flatMap(l => l.stacks);
   const key = x => x.nr + '|' + x.type;
 
@@ -379,6 +385,7 @@ const KarCore = (() => {
       for (const sd of cart) for (const e of sd.entries) { e.total = p.totals.get(key(e)); e.split = sideCount.get(key(e)) > 1; }
       const rank = Math.max(-1, ...cart.map(x => x.rank));
       const last = cart.flatMap(sideStacks).flatMap(st => st.parts).filter(x => x.rank === rank)[0];
+      cart.clash = flatClash(cart);
       cart.ready = rank < 0 ? 'leeg' : (Number.isInteger(rank) && list[rank]) || (last ? baseOf(last.type) : 'overig');
     }
     p.sides = p.carts.flat();
@@ -496,7 +503,19 @@ const KarCore = (() => {
     // verder op een halve kar van de vorige lijst: zijde A is bezet, de eerste zijde in snijvolgorde komt op B
     let start = 0;
     if (s.startHalf && sorted.length) { carts.push([{ ...emptySide(), occupied: true }, sorted[0]]); start = 1; }
-    for (let i = start; i < sorted.length; i += s.sidesPerCart) carts.push(sorted.slice(i, i + s.sidesPerCart));
+    // vullen in snijvolgorde, maar plat glas van hetzelfde nummer nooit op beide zijden van één kar
+    // (anders moet men steeds om de kar heen lopen of hem draaien)
+    const rest = sorted.slice(start);
+    while (rest.length) {
+      const cart = [rest.shift()];
+      while (cart.length < s.sidesPerCart) {
+        const i = rest.findIndex(sd => !flatClash([...cart, sd]).length);
+        if (i < 0) break;
+        cart.push(rest.splice(i, 1)[0]);
+      }
+      while (cart.length < s.sidesPerCart) cart.push(emptySide());
+      carts.push(cart);
+    }
     // een kar altijd met het volle aantal zijden (lege zijde om naartoe te schuiven)
     const last = carts[carts.length - 1];
     while (last && last.length < s.sidesPerCart) last.push({ flat: false, stacks: [], layers: Array.from({ length: s.layers }, () => ({ used: 0, stacks: [] })) });
@@ -663,7 +682,7 @@ function draw(){
   const flatN = filled.filter(s => s.flat).length;
   $('meta').textContent = data.batch ? `Karlijst ${data.batch}${data.date ? ' · ' + data.date : ''}` : 'Geen lijst geladen.';
   $('sum').innerHTML = [[last.carts.length,'karren'],[filled.length,'zijden'],[flatN,'zijden plat'],[filled.length - flatN,'zijden rechtop'],[last.pieces,'ruiten'],[kg(last.kg),'totaal gewicht']].map(([b,s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('');
-  $('carts').innerHTML = last.carts.length ? last.carts.map((c, i) => `<article class="cart"><h3><span>Kar ${i + 1} <span class="gt">${c.some(s => s.occupied) ? 'halve kar · ' : ''}kan weg na ${esc(c.ready)}</span></span><small>${kg(c.reduce((t, s) => t + s.kg, 0))}${c.length === 2 && !c.some(s => s.occupied) ? ' · verschil ' + kg(Math.abs(c[0].kg - c[1].kg)) : ''}</small></h3>${c.map((sd, j) => sideHTML(sd, 'ABCDEF'[j] || j + 1, i, j)).join('')}</article>`).join('') : '<p class="mut">Nog geen posities. Laad een karlijst-PDF.</p>';
+  $('carts').innerHTML = last.carts.length ? last.carts.map((c, i) => `<article class="cart"><h3><span>Kar ${i + 1} <span class="gt">${c.some(s => s.occupied) ? 'halve kar · ' : ''}kan weg na ${esc(c.ready)}</span></span>${c.clash && c.clash.length ? `<span class="warn" style="flex-basis:100%;font-size:14px">Let op: ${esc(c.clash.join(', '))} ligt plat op beide zijden van deze kar</span>` : ''}<small>${kg(c.reduce((t, s) => t + s.kg, 0))}${c.length === 2 && !c.some(s => s.occupied) ? ' · verschil ' + kg(Math.abs(c[0].kg - c[1].kg)) : ''}</small></h3>${c.map((sd, j) => sideHTML(sd, 'ABCDEF'[j] || j + 1, i, j)).join('')}</article>`).join('') : '<p class="mut">Nog geen posities. Laad een karlijst-PDF.</p>';
   $('tbl').tBodies[0].innerHTML = data.rows.map((r, i) => {
     const auto = KarCore.isFlat({...r, mode:'auto'}, set) ? 'plat' : 'rechtop';
     return `<tr><td><b>${esc(r.nr)}</b></td><td>${esc(r.type)}</td><td class="n">${r.qty}</td><td class="n">${r.w} × ${r.h}<br><small class="mut">${KarCore.paneKg(r).toLocaleString('nl-NL', {maximumFractionDigits: 1})} kg/ruit</small></td><td class="n">${kg(r.kg)}</td><td><select data-i="${i}"><option value="auto"${r.mode==='auto'?' selected':''}>auto (${auto})</option><option value="up"${r.mode==='up'?' selected':''}>rechtop</option><option value="flat"${r.mode==='flat'?' selected':''}>plat</option></select></td><td><button type="button" class="ghost" data-del="${i}" aria-label="Verwijder ${esc(r.nr)}">×</button></td></tr>`;
