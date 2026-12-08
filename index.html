@@ -113,8 +113,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .half{display:flex;gap:10px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:14px;cursor:pointer;font-size:15px}
 .half input{width:22px;height:22px;margin:1px 0 0;flex:none;accent-color:var(--glass)}
 .side.occ{opacity:.75}.rack.occr{background:repeating-linear-gradient(135deg,var(--frame2),var(--frame2) 8px,transparent 8px,transparent 14px)}
-#dlg{position:fixed;inset:0;z-index:20;background:rgba(10,20,14,.55);display:flex;align-items:center;justify-content:center;padding:16px}
-#dlg[hidden]{display:none}
+#dlg,#dlg2{position:fixed;inset:0;z-index:20;background:rgba(10,20,14,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+#dlg[hidden],#dlg2[hidden]{display:none}
 .dbox{background:var(--card);color:var(--ink);border-radius:14px;padding:20px;max-width:440px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,.35)}
 .dbox h3{font:700 28px/1.1 "Archivo Narrow",sans-serif;margin:0 0 8px}.dbox p{margin:0 0 14px}
 .dbtn{display:flex;flex-direction:column;gap:8px}.dbtn button{width:100%;min-height:48px;font-size:16px}
@@ -194,6 +194,10 @@ pre{overflow-x:auto}
   <p class="mut" style="margin:0 0 4px">Stapel te dik</p><h3 id="dlgT"></h3><p id="dlgS" style="font-weight:700;font-size:18px;margin:0 0 10px"></p><p id="dlgP"></p>
   <div class="dbtn"><button type="button" id="dSplit"></button><button type="button" class="ghost" id="dSame"></button><button type="button" class="ghost" id="dOne"></button></div>
   <p class="mut" id="dlgN" style="margin:12px 0 0;font-size:13px"></p>
+</div></div>
+<div id="dlg2" class="dlgw" hidden role="dialog" aria-modal="true" aria-labelledby="dlg2T"><div class="dbox">
+  <p class="mut" style="margin:0 0 4px">Halve kar?</p><h3 id="dlg2T"></h3><p id="dlg2P"></p>
+  <div class="dbtn"><button type="button" id="d2Yes"></button><button type="button" class="ghost" id="d2No"></button></div>
 </div></div>
 <div id="mv" hidden><span id="mvt"></span><span class="mvb"><button type="button" id="mvMerge" aria-pressed="false">Op stapel zetten</button><button type="button" id="mvFlip">Rechtop zetten</button><button type="button" id="mvSplit">Uit elkaar</button><button type="button" id="mvNew">Nieuwe kar</button><button type="button" class="ghost" id="mvX">Annuleren</button></span></div>
 <section class="band" style="padding-top:0"><div class="wrap">
@@ -643,18 +647,55 @@ const spoedList = () => lsGet('karSpoed') || [];
 const isSpoed = b => spoedList().includes(b);
 // einde (hele/halve kar) per lijst, in volgorde van gebruik; spoedorders tellen niet mee
 { const old = lsGet('karEnd'); if (old && !lsGet('karEnds:float1')) lsSet('karEnds:float1', [old]); }
+// ---- werknummer: 265029 = jaar 26, week 50, werk 29; gegevens ± 1,5 week bewaren ----
+const KEEP = 11 * 864e5;
+const ordOf = b => { const m = String(b || '').match(/(\d{2})(\d{2})(\d{2,3})\s*(?:\(\s*([a-z])\s*\))?/i); return m ? { yy: +m[1], ww: +m[2], nn: +m[3], sfx: (m[4] || '').toLowerCase(), code: m[1] + m[2] + m[3], num: +(m[1] + m[2] + m[3].padStart(3, '0')) } : null; };
+const ordCmp = (a, b) => a.num - b.num || a.sfx.localeCompare(b.sfx);
+const purge = list => list.filter(x => !x.t || Date.now() - x.t < KEEP);
 function saveEnd(batch, half){
-  let ends = (lsGet(K('karEnds')) || []).filter(x => x.batch !== batch);
-  ends.push({ batch, half }); lsSet(K('karEnds'), ends.slice(-40));
+  const ends = purge(lsGet(K('karEnds')) || []).filter(x => x.batch !== batch);
+  ends.push({ batch, half, t: Date.now() }); lsSet(K('karEnds'), ends.slice(-60));
 }
-const prevEnd = batch => (lsGet(K('karEnds')) || []).filter(x => x.batch !== batch && !isSpoed(x.batch)).pop();
+// vorig werk = hoogste werknummer onder dit nummer (spoedorders tellen niet); zonder werknummer: laatst gebruikte lijst
+function prevEnd(batch){
+  const ends = purge(lsGet(K('karEnds')) || []).filter(x => x.batch !== batch && !isSpoed(x.batch)), me = ordOf(batch);
+  if (!me) return ends[ends.length - 1];
+  return ends.map(x => ({ ...x, o: ordOf(x.batch) })).filter(x => x.o && ordCmp(x.o, me) < 0).sort((a, b) => ordCmp(a.o, b.o)).pop();
+}
+// sluit het direct aan? zelfde werk (ander deel) of het volgende werknummer in dezelfde week
+const follows = (end, me) => {
+  const a = end && ordOf(end.batch); if (!a || !me) return true;
+  if (a.code === me.code) return true;
+  if (a.yy !== me.yy || a.ww !== me.ww || me.nn <= a.nn) return false;
+  const sp = new Set(spoedList().map(b => codeOf(b)));   // werknummers ertussen die spoedorders waren, tellen niet als ontbrekend
+  for (let n = a.nn + 1; n < me.nn; n++) if (!sp.has(a.code.slice(0, 4) + String(n).padStart(a.code.length - 4, '0'))) return false;
+  return true;
+};
+// keuze 'begin op halve kar' per werk onthouden, zodat een werk opnieuw openen hetzelfde geeft
+const startMap = () => { const m = lsGet(K('karStarts')) || {}; for (const k in m) if (Date.now() - (m[k].t || 0) > KEEP) delete m[k]; return m; };
+function startSet(b, v){ const m = startMap(); m[b] = { v, t: Date.now() }; lsSet(K('karStarts'), m); }
+{ const o = lsGet(K('karStart')); if (o && o.batch != null && !startMap()[o.batch]) startSet(o.batch, !!o.v); }
+const codeOf = b => (ordOf(b) || {}).code || b;
 function applyStart(batch){
-  spoed = isSpoed(batch);
-  const st = lsGet(K('karStart')), end = prevEnd(batch);
-  if (spoed) { startHalf = false; $('halfWhy').textContent = ''; }
-  else if (st && st.batch === batch) { startHalf = !!st.v; $('halfWhy').textContent = ''; }
-  else { startHalf = !!(end && end.half); $('halfWhy').textContent = startHalf ? `(vorige lijst ${end.batch} eindigde met een halve kar)` : ''; lsSet(K('karStart'), { batch, v: startHalf }); }
+  spoed = isSpoed(batch); $('halfWhy').textContent = '';
+  const st = startMap()[batch];
+  if (spoed) startHalf = false;
+  else if (st) startHalf = !!st.v;
+  else {
+    const end = prevEnd(batch);
+    if (end && end.half && !follows(end, ordOf(batch))) { startHalf = false; askPrev(batch, end); }
+    else { startHalf = !!(end && end.half); if (startHalf) $('halfWhy').textContent = `(vorig werk ${codeOf(end.batch)} eindigde met een halve kar)`; startSet(batch, startHalf); }
+  }
   showStart();
+}
+// werknummers overgeslagen: vragen of het vorige bekende werk echt het vorige was
+function askPrev(batch, end){
+  const a = codeOf(end.batch), me = codeOf(batch);
+  $('dlg2T').textContent = `Werk ${me}`;
+  $('dlg2P').textContent = `Het vorige bekende werk is ${a} en dat eindigde met een halve kar. Daartussen ontbreken werknummers. Was ${a} het vorige werk op deze tafel?`;
+  $('d2Yes').textContent = `Ja, verder op de halve kar van ${a}`;
+  $('d2No').textContent = 'Nee, begin met een hele kar';
+  $('dlg2').dataset.batch = batch; $('dlg2').dataset.prev = a; $('dlg2').hidden = false; $('dlg').hidden = true; $('d2Yes').focus();
 }
 function showStart(){
   $('spoed').checked = spoed; $('half').checked = startHalf && !spoed; $('half').disabled = spoed;
@@ -723,7 +764,7 @@ function sideHTML(sd, letter, ci, si){
 // ---- stapel dikker dan max.: keuze per nummer + glassoort, per lijst onthouden ----
 const decAll = () => lsGet('karThickDec') || {};
 const decGet = () => decAll()[data.batch || ''] || {};
-function decSet(key, v){ const a = decAll(), b = data.batch || ''; a[b] = { ...(a[b] || {}), [key]: v }; const ks = Object.keys(a); if (ks.length > 40) delete a[ks[0]]; lsSet('karThickDec', a); }
+function decSet(key, v){ const a = decAll(), b = data.batch || ''; a[b] = { ...(a[b] || {}), [key]: v, _t: Date.now() }; for (const k of Object.keys(a)) if (a[k]._t && Date.now() - a[k]._t > KEEP) delete a[k]; lsSet('karThickDec', a); }
 let overList = [];
 function render(){
   readSet(); ordMissing();
@@ -738,6 +779,7 @@ function render(){
 }
 // pop-up: eerstvolgende te dikke stapel zonder keuze
 function askThick(){
+  if (!$('dlg2').hidden) return;   // eerst de vraag over het vorige werk
   const dec = decGet(), x = overList.find(o => !dec[o.key]);
   if (!x) { $('dlg').hidden = true; return; }
   $('dlgT').textContent = `${x.nr} · ${x.qty}× ${x.type}`;
@@ -934,11 +976,12 @@ $('spoed').addEventListener('change', () => {
   const b = data.batch || '', l = spoedList().filter(x => x !== b);
   spoed = $('spoed').checked; if (spoed) l.push(b);
   lsSet('karSpoed', l.slice(-40));
-  if (!spoed) { const end = prevEnd(b); startHalf = !!(end && end.half); lsSet(K('karStart'), { batch: b, v: startHalf }); $('halfWhy').textContent = startHalf ? `(vorige lijst ${end.batch} eindigde met een halve kar)` : ''; }
-  if (spoed) $('halfWhy').textContent = '';
-  showStart(); render();
+  if (!spoed) { const m = startMap(); delete m[b]; lsSet(K('karStarts'), m); }
+  applyStart(b); render();
 });
-$('half').addEventListener('change', () => { startHalf = $('half').checked; $('halfWhy').textContent = ''; lsSet(K('karStart'), { batch: data.batch || '', v: startHalf }); render(); });
+$('half').addEventListener('change', () => { startHalf = $('half').checked; $('halfWhy').textContent = ''; startSet(data.batch || '', startHalf); render(); });
+$('d2Yes').addEventListener('click', () => { const b = $('dlg2').dataset.batch; startHalf = true; startSet(b, true); $('dlg2').hidden = true; $('halfWhy').textContent = `(vorig werk ${$('dlg2').dataset.prev} eindigde met een halve kar)`; showStart(); render(); });
+$('d2No').addEventListener('click', () => { const b = $('dlg2').dataset.batch; startHalf = false; startSet(b, false); $('dlg2').hidden = true; showStart(); render(); });
 document.querySelector('.profs').addEventListener('click', e => {
   const b = e.target.closest('[data-prof]'); if (!b || b.dataset.prof === prof) return;
   prof = b.dataset.prof; try { localStorage.setItem('karProf', prof); } catch(err) {}
