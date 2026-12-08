@@ -368,8 +368,9 @@ const KarCore = (() => {
       for (const r of g) {
         const per = r.oneStack ? Infinity : r.sameSide ? Math.ceil(r.qty / Math.ceil(r.qty * thickOf(r) / s.maxThick)) : Math.max(1, Math.floor(s.maxThick / thickOf(r)));   // losse zijden: eerst vol, dan de rest (50 + 10); op 1 zijde: eerlijk (30 + 30)
         let left = r.qty; const same = [];
+        const key = !r.oneStack && !r.sameSide && r.qty > per ? r.nr + '|' + r.type : null;   // verdeeld over losse zijden
         while (left > 0) {
-          const q = Math.min(per, left); left -= q; const st = mk(r.nr, true, [part(r, q)], foot(r)); st.forced = !!(r.oneStack || r.sameSide);
+          const q = Math.min(per, left); left -= q; const st = mk(r.nr, true, [part(r, q)], foot(r)); st.forced = !!(r.oneStack || r.sameSide); st.split = key;
           if (r.sameSide) same.push(st); else side([st]);
         }
         if (same.length) side(same);   // 2 stapels op 1 zijde (achter elkaar)
@@ -381,7 +382,8 @@ const KarCore = (() => {
   // nummers die plat op meer dan één zijde van dezelfde kar liggen
   function flatClash(cart) {
     const seen = new Map(), clash = new Set();
-    cart.forEach((sd, j) => { for (const st of sideStacks(sd)) if (st.flat) { if (seen.has(st.nr) && seen.get(st.nr) !== j) clash.add(st.nr); seen.set(st.nr, j); } });
+    // verdeelde stapel (deel 1 en deel 2 van hetzelfde nummer en glas) mag wel op A en B van één kar
+    cart.forEach((sd, j) => { for (const st of sideStacks(sd)) if (st.flat && !st.split) { if (seen.has(st.nr) && seen.get(st.nr) !== j) clash.add(st.nr); seen.set(st.nr, j); } });
     return [...clash];
   }
   const sideStacks = sd => sd.flat ? sd.stacks : sd.layers.flatMap(l => l.stacks);
@@ -541,7 +543,9 @@ const KarCore = (() => {
     while (rest.length) {
       const cart = [rest.shift()];
       while (cart.length < s.sidesPerCart) {
-        const i = rest.findIndex(sd => !flatClash([...cart, sd]).length);
+        const splits = new Set(cart.flatMap(sd => sideStacks(sd).map(st => st.split).filter(Boolean)));
+        let i = splits.size ? rest.findIndex(sd => sideStacks(sd).some(st => splits.has(st.split)) && !flatClash([...cart, sd]).length) : -1;   // deel 2 bij deel 1
+        if (i < 0) i = rest.findIndex(sd => !flatClash([...cart, sd]).length);
         if (i < 0) break;
         cart.push(rest.splice(i, 1)[0]);
       }
