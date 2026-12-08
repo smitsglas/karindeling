@@ -231,7 +231,7 @@ const KarCore = (() => {
       let m;
       if (!out.batch && (m = l.match(/^(\d{4,}\s*\(\w\).*)$/))) { out.batch = m[1]; continue; }
       if (!out.date && /^\d{1,2}\s+[a-z]{3,}\.?\s+\d{4}$/i.test(l)) { out.date = l; continue; }
-      if ((m = l.match(/^(.+?)\s*\|\s*([A-Z0-9.]+)$/))) {
+      if ((m = l.match(/^(.+?)\s*\|\s*([A-Z0-9][A-Z0-9.\-_\/+]*)$/i))) {   // glassoort-kopje, ook met streepje (FI04BYZANTIJN-FIJN)
         typeName = m[1]; type = m[2];
         const t = typeName.match(/(\d+(?:[.,]\d+)?)\s*mm/); thick = t ? num(t[1]) : 0; continue;
       }
