@@ -189,7 +189,7 @@ pre{overflow-x:auto}
   <div id="labs"></div>
 </div></section>
 <div id="dlg" hidden role="dialog" aria-modal="true" aria-labelledby="dlgT"><div class="dbox">
-  <p class="mut" style="margin:0 0 4px">Stapel te dik</p><h3 id="dlgT"></h3><p id="dlgP"></p>
+  <p class="mut" style="margin:0 0 4px">Stapel te dik</p><h3 id="dlgT"></h3><p id="dlgS" style="font-weight:700;font-size:18px;margin:0 0 10px"></p><p id="dlgP"></p>
   <div class="dbtn"><button type="button" id="dSplit"></button><button type="button" class="ghost" id="dSame"></button><button type="button" class="ghost" id="dOne"></button></div>
   <p class="mut" id="dlgN" style="margin:12px 0 0;font-size:13px"></p>
 </div></div>
@@ -562,7 +562,7 @@ const KarCore = (() => {
   function overThick(rows, set) {
     const s = { ...DEFAULTS, ...set }; CUR = s;
     const m = new Map();
-    for (const r of rows) { const k = r.nr + '|' + r.type; const x = m.get(k) || { nr: r.nr, type: r.type, qty: 0, t: thickOf(r) }; x.qty += r.qty; m.set(k, x); }
+    for (const r of rows) { const k = r.nr + '|' + r.type; const x = m.get(k) || { nr: r.nr, type: r.type, qty: 0, t: thickOf(r), w: r.w, h: r.h, flat: isFlat(r, s) }; x.qty += r.qty; m.set(k, x); }
     return [...m.values()].map(x => {
       const cut = per => { const out = []; let left = x.qty; while (left > 0) { const q = Math.min(per, left); out.push(q); left -= q; } return out; };
       const counts = cut(Math.max(1, Math.floor(s.maxThick / x.t)));                 // losse zijden: 50 + 10
@@ -739,6 +739,7 @@ function askThick(){
   const dec = decGet(), x = overList.find(o => !dec[o.key]);
   if (!x) { $('dlg').hidden = true; return; }
   $('dlgT').textContent = `${x.nr} · ${x.qty}× ${x.type}`;
+  $('dlgS').textContent = `${x.w} × ${x.h} mm · ${x.flat ? 'plat' : 'rechtop'}`;
   $('dlgP').textContent = `Deze stapel wordt ${String(x.mm).replace('.', ',')} mm dik, meer dan de ${set.maxThick} mm. Wat wil je met dit nummer?`;
   const cnt = x.counts.map(q => q + '×').join(' + ');
   $('dOne').textContent = `Toch 1 stapel (${x.qty}×)`;
