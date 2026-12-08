@@ -85,10 +85,12 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .lab.mix .n{font-size:48pt}.lab.mix .t{font-size:19pt;margin-top:.5mm}.lab.mix .o{font-size:19pt;margin-top:1mm}
 .lab .o{font-size:23pt;font-style:italic;margin-top:1mm;white-space:nowrap}
 .ordw{grid-column:1/-1;display:flex;flex-direction:column;gap:6px;font-size:14px}
-#ordBox{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr));gap:6px 12px}
+#ordBox{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:6px 12px}
 .orow{display:flex;align-items:center;gap:4px}
+
 .orow .on{width:1.6em;text-align:right;font-weight:700;font-size:13px}
-.set .orow input{min-height:36px}.set .orow .oc{flex:1 1 100px;min-width:96px;font-weight:600}.set .orow .ot{flex:0 0 62px;width:62px}.orow .om{font-size:12px;flex:none}
+.set .orow input{min-height:36px}.set .orow .oc{flex:1 1 190px;min-width:150px;font-weight:600}
+@media(max-width:600px){.orow{flex-wrap:wrap;padding:6px 0;border-bottom:1px solid #c9dbb6}.set .orow .oc{flex:1 1 calc(100% - 2.2em);min-width:0}.set .orow .ot{margin-left:calc(1.6em + 4px)}}.set .orow .ot{flex:0 0 62px;width:62px}.orow .om{font-size:12px;flex:none}
 .ob{min-height:36px;min-width:36px;padding:0 6px;background:#fff;color:#16210f;border:1px solid #9fb58c;font-size:16px}.ob:disabled{opacity:.35;cursor:default}.ob.wide{font-size:14px}
 .oadd{display:flex;gap:8px;flex-wrap:wrap}.set .oadd input{flex:1 1 200px;width:auto}
 .setd{align-self:start}.in .drop{align-self:start}
@@ -682,7 +684,7 @@ function ordRender(){
   set.thick = set.thick || {};
   $('ordBox').innerHTML = ordList().map((c, i, a) => {
     const auto = String(KarCore.thickOf({ type: c })).replace('.', ',');
-    return `<div class="orow"><span class="on">${i + 1}</span><input class="oc" data-i="${i}" value="${esc(c)}" aria-label="Glassoort ${i + 1}"><input class="ot" data-c="${esc(c)}" type="number" min="1" step="1" placeholder="${auto}" value="${esc(set.thick[c] || '')}" aria-label="Dikte ${esc(c)} in mm"><span class="om">mm</span><button type="button" class="ob" data-up="${i}" ${i ? '' : 'disabled'} aria-label="Omhoog">↑</button><button type="button" class="ob" data-down="${i}" ${i < a.length - 1 ? '' : 'disabled'} aria-label="Omlaag">↓</button><button type="button" class="ob" data-del="${i}" aria-label="Verwijder ${esc(c)}">×</button></div>`;
+    return `<div class="orow"><span class="on">${i + 1}</span><input class="oc" data-i="${i}" value="${esc(c)}" title="${esc(c)}" aria-label="Glassoort ${i + 1}"><input class="ot" data-c="${esc(c)}" type="number" min="1" step="1" placeholder="${auto}" value="${esc(set.thick[c] || '')}" aria-label="Dikte ${esc(c)} in mm"><span class="om">mm</span><button type="button" class="ob" data-up="${i}" ${i ? '' : 'disabled'} aria-label="Omhoog">↑</button><button type="button" class="ob" data-down="${i}" ${i < a.length - 1 ? '' : 'disabled'} aria-label="Omlaag">↓</button><button type="button" class="ob" data-del="${i}" aria-label="Verwijder ${esc(c)}">×</button></div>`;
   }).join('');
   ordMissing();
 }
