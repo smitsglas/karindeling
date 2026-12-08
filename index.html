@@ -647,11 +647,15 @@ const spoedList = () => lsGet('karSpoed') || [];
 const isSpoed = b => spoedList().includes(b);
 // einde (hele/halve kar) per lijst, in volgorde van gebruik; spoedorders tellen niet mee
 { const old = lsGet('karEnd'); if (old && !lsGet('karEnds:float1')) lsSet('karEnds:float1', [old]); }
-// ---- werknummer: 265029 = jaar 26, week 50, werk 29; gegevens ± 1,5 week bewaren ----
-const KEEP = 11 * 864e5;
+// ---- werknummer: 265029 = jaar 26, week 50, werk 29; bewaren: de week die we maken en de week ervoor ----
+const KEEP = 14 * 864e5;   // alleen voor lijsten zonder werknummer
 const ordOf = b => { const m = String(b || '').match(/(\d{2})(\d{2})(\d{2,3})\s*(?:\(\s*([a-z])\s*\))?/i); return m ? { yy: +m[1], ww: +m[2], nn: +m[3], sfx: (m[4] || '').toLowerCase(), code: m[1] + m[2] + m[3], num: +(m[1] + m[2] + m[3].padStart(3, '0')) } : null; };
 const ordCmp = (a, b) => a.num - b.num || a.sfx.localeCompare(b.sfx);
-const purge = list => list.filter(x => !x.t || Date.now() - x.t < KEEP);
+const wkOf = o => o.yy * 53 + o.ww;
+// nieuwste week: van de geopende lijst en alle onthouden werken
+function maxWeek(){ let m = -1; const all = [data.batch, ...(lsGet(K('karEnds')) || []).map(x => x.batch)]; for (const b of all) { const o = ordOf(b); if (o) m = Math.max(m, wkOf(o)); } return m; }
+const keepIt = (batch, t, mw) => { const o = ordOf(batch); return o && mw >= 0 ? wkOf(o) >= mw - 1 : (!t || Date.now() - t < KEEP); };
+const purge = list => { const mw = maxWeek(); return list.filter(x => keepIt(x.batch, x.t, mw)); };
 function saveEnd(batch, half){
   const ends = purge(lsGet(K('karEnds')) || []).filter(x => x.batch !== batch);
   ends.push({ batch, half, t: Date.now() }); lsSet(K('karEnds'), ends.slice(-60));
@@ -672,7 +676,7 @@ const follows = (end, me) => {
   return true;
 };
 // keuze 'begin op halve kar' per werk onthouden, zodat een werk opnieuw openen hetzelfde geeft
-const startMap = () => { const m = lsGet(K('karStarts')) || {}; for (const k in m) if (Date.now() - (m[k].t || 0) > KEEP) delete m[k]; return m; };
+const startMap = () => { const m = lsGet(K('karStarts')) || {}, mw = maxWeek(); for (const k in m) if (!keepIt(k, m[k].t, mw)) delete m[k]; return m; };
 function startSet(b, v){ const m = startMap(); m[b] = { v, t: Date.now() }; lsSet(K('karStarts'), m); }
 { const o = lsGet(K('karStart')); if (o && o.batch != null && !startMap()[o.batch]) startSet(o.batch, !!o.v); }
 const codeOf = b => (ordOf(b) || {}).code || b;
@@ -764,7 +768,7 @@ function sideHTML(sd, letter, ci, si){
 // ---- stapel dikker dan max.: keuze per nummer + glassoort, per lijst onthouden ----
 const decAll = () => lsGet('karThickDec') || {};
 const decGet = () => decAll()[data.batch || ''] || {};
-function decSet(key, v){ const a = decAll(), b = data.batch || ''; a[b] = { ...(a[b] || {}), [key]: v, _t: Date.now() }; for (const k of Object.keys(a)) if (a[k]._t && Date.now() - a[k]._t > KEEP) delete a[k]; lsSet('karThickDec', a); }
+function decSet(key, v){ const a = decAll(), b = data.batch || ''; a[b] = { ...(a[b] || {}), [key]: v, _t: Date.now() }; const mw = maxWeek(); for (const k of Object.keys(a)) if (!keepIt(k, a[k]._t, mw)) delete a[k]; lsSet('karThickDec', a); }
 let overList = [];
 function render(){
   readSet(); ordMissing();
