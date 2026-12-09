@@ -610,7 +610,7 @@ const KarSync = (() => {
   let auth = (() => { try { return JSON.parse(rget('karAuth') || 'null'); } catch (e) { return null; } })();
   let queue = new Set((() => { try { return JSON.parse(rget('karSyncQ') || '[]'); } catch (e) { return []; } })());
   let since = rget('karSyncSince') || '';
-  let timer = null, busy = null, refreshing = null, lastOk = null, lastErr = '', waiting = false;
+  let nIn = 0, nOut = 0, timer = null, busy = null, refreshing = null, lastOk = null, lastErr = '', waiting = false;
   const subs = [];
   const tell = () => subs.forEach(f => { try { f(); } catch (e) {} });
 
@@ -672,7 +672,7 @@ const KarSync = (() => {
   }
   async function push() {
     if (!queue.size) return;
-    const keys = [...queue], sent = {};
+    const keys = [...queue], sent = {}; nOut += keys.length;
     const rows = keys.map(k => { const s = rget(k); sent[k] = s; let v = null; try { v = s == null ? null : JSON.parse(s); } catch (e) { v = s; } return { key: k, value: v }; });
     await call('/rest/v1/kar_state?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows) });
     for (const k of keys) if (rget(k) === sent[k]) queue.delete(k);   // ondertussen weer veranderd: volgende keer mee
@@ -684,7 +684,7 @@ const KarSync = (() => {
     for (const r of rows || []) {
       if (!queue.has(r.key)) {
         const v = r.value == null ? null : JSON.stringify(r.value);
-        if (canonS(rget(r.key)) !== canon(r.value == null ? null : r.value)) { rset(r.key, v); changed = true; }
+        if (canonS(rget(r.key)) !== canon(r.value == null ? null : r.value)) { rset(r.key, v); changed = true; nIn++; }
       }
       since = r.updated_at;
     }
@@ -726,7 +726,9 @@ const KarSync = (() => {
     window.addEventListener('online', () => sync());
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
   }
-  return { on, sync, login, logout, userName, sub: f => subs.push(f), state: () => ({ in: !!auth, pending: queue.size, lastOk, lastErr }) };
+  // handmatig bijwerken: zeggen hoeveel er verstuurd en opgehaald is
+  async function syncNow() { nIn = 0; nOut = 0; await sync(); return { in: nIn, out: nOut, err: lastErr }; }
+  return { on, sync, syncNow, login, logout, userName, sub: f => subs.push(f), state: () => ({ in: !!auth, pending: queue.size, lastOk, lastErr }) };
 })();
 </script>
 <script>/**
@@ -1246,7 +1248,15 @@ if (KarSync.on) {
     } catch (err) { $('sbInfo').innerHTML = `<span class="bad">${esc(/invalid|credentials/i.test(err.message) ? 'Gebruikersnaam of wachtwoord klopt niet.' : 'Inloggen lukte niet: ' + err.message)}</span>`; }
   });
   $('sbOut').addEventListener('click', () => KarSync.logout());
-  $('sbNow').addEventListener('click', () => KarSync.sync());
+  $('sbNow').addEventListener('click', async () => {
+    const b = $('sbNow'); if (b.disabled) return;
+    b.disabled = true; b.textContent = 'Bezig…';
+    const t0 = Date.now(), r = await KarSync.syncNow();
+    await new Promise(ok => setTimeout(ok, Math.max(0, 600 - (Date.now() - t0))));
+    const d = [r.out ? r.out + (r.out === 1 ? ' wijziging' : ' wijzigingen') + ' verstuurd' : '', r.in ? r.in + (r.in === 1 ? ' wijziging' : ' wijzigingen') + ' opgehaald' : ''].filter(Boolean).join(', ');
+    b.textContent = r.err ? 'Lukte niet' : d ? '✓ ' + d : '✓ Alles was al bij';
+    setTimeout(() => { b.textContent = 'Nu bijwerken'; b.disabled = false; }, 2500);
+  });
   setTimeout(() => KarSync.sync(), 0);
 }
 const pst = document.createElement('style'); document.head.appendChild(pst);
