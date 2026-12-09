@@ -630,11 +630,24 @@ const KarSync = (() => {
     if (!r.ok) { const e = new Error(j.error_description || j.msg || j.message || ('fout ' + r.status)); e.status = r.status; throw e; }
     return j;
   }
+  const stored = () => { try { return JSON.parse(rget('karAuth') || 'null'); } catch (e) { return null; } };
+  // ander venster/tabblad heeft al vernieuwd: die nieuwe sleutel gebruiken
+  window.addEventListener('storage', e => { if (e.key === 'karAuth') { auth = stored(); tell(); } });
   function refresh() {
-    if (!refreshing) refreshing = token({ refresh_token: auth.rt }, 'refresh_token')
-      .then(setAuth)
-      .catch(e => { if (e.status && e.status < 500) { auth = null; rset('karAuth', null); tell(); } throw e; })
-      .finally(() => { refreshing = null; });
+    if (!refreshing) {
+      const s = stored(); if (s && s.rt !== auth.rt) auth = s;   // al vernieuwd elders
+      if (auth.exp > Date.now() / 1000 + 120) return Promise.resolve();
+      const rt = auth.rt;
+      refreshing = token({ refresh_token: rt }, 'refresh_token')
+        .then(setAuth)
+        .catch(e => {
+          const now = stored();
+          if (now && now.rt !== rt) { auth = now; return; }       // tegelijk elders vernieuwd: gewoon doorgaan
+          if (e.status && e.status < 500) { auth = null; rset('karAuth', null); tell(); }   // echt verlopen: opnieuw inloggen
+          throw e;
+        })
+        .finally(() => { refreshing = null; });
+    }
     return refreshing;
   }
   async function call(path, opt = {}, again = true) {
