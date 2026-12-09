@@ -130,6 +130,7 @@ td select{font:15px Archivo,sans-serif;min-height:36px;border-radius:6px;border:
 #msg{min-height:1.5em;font-weight:600}
 pre{overflow-x:auto}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 10px;padding-inline-start:8.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mut)}.stack td:empty{display:none}}
+#sync{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 0}#sync[hidden]{display:none}#sbLogin{display:flex;flex-wrap:wrap;gap:6px}#sbLogin[hidden]{display:none}#sbLogin input{font:inherit;padding:7px 10px;border-radius:8px;border:1px solid #9bb08a;min-width:0;width:170px}#sbInfo{font-size:14px}#sbInfo b{font-weight:700}#sbInfo .bad{color:#b3261e;font-weight:700}
 @media print{body.plab>*{display:none!important}body.plab #labSec{display:block!important;padding:0!important}body.plab #labSec .bar,body.plab #labSec p{display:none!important}body.plab #labs{display:block;gap:0}body.plab .sheet{box-shadow:none;break-after:page;page-break-after:always}body.plab .sheet:last-child{break-after:auto}#labSec{display:none!important}body.plab #labSec{display:block!important}#mv{display:none!important}.st.sel{outline:0}.top .in,.bar button,.bar .mut,#tbl,.add,#sample,.band:last-of-type{display:none!important}.top{background:none}.cart{break-inside:avoid;border:1px solid #999}body{background:#fff;color:#000}.carts{grid-template-columns:1fr 1fr}.st,.rack{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -139,6 +140,10 @@ pre{overflow-x:auto}
   <h1>Karindeling glas</h1>
   <button type="button" id="inst" hidden style="float:right;background:#16210f">Installeren</button>
   <div class="mut" id="meta">Laad de karlijst (PDF) en zie per kar welke nummers samen op één zijde kunnen.</div>
+  <div id="sync" hidden>
+    <form id="sbLogin"><input id="sbU" placeholder="gebruikersnaam" autocomplete="username" autocapitalize="off" aria-label="Gebruikersnaam"><input id="sbP" type="password" placeholder="wachtwoord" autocomplete="current-password" aria-label="Wachtwoord"><button>Inloggen</button></form>
+    <span id="sbInfo"></span><button type="button" class="ghost" id="sbNow" hidden>Nu bijwerken</button><button type="button" class="ghost" id="sbOut" hidden>Uitloggen</button>
+  </div>
   <div class="in">
     <label class="drop" id="drop">
       <strong>Karlijst-PDF voor <span class="profName"></span> hierheen slepen</strong>
@@ -581,6 +586,125 @@ const KarCore = (() => {
 })();
 
 </script>
+<script>// ---- online koppeling (Supabase): alles wat het programma onthoudt, gedeeld tussen alle pc's ----
+const KarSync = (() => {
+  const CFG = {"url": "https://dszhytdnwelmdetgklva.supabase.co", "key": "sb_publishable_eG-v8MsDYulVem5ehULvBA_tgSBc__U"};
+  const on = !!(CFG && CFG.url && CFG.key);
+  const DOMAIN = '@karindeling.local';
+  const SYNC = k => /^kar(Set6|MyDefault|Ends|Starts|Data|Layouts):/.test(k) || k === 'karThickDec' || k === 'karSpoed';
+  const ls = (() => { try { return window.localStorage; } catch (e) { return null; } })();
+  const raw = { get: Storage.prototype.getItem, set: Storage.prototype.setItem, rem: Storage.prototype.removeItem };
+  const rget = k => { try { return raw.get.call(ls, k); } catch (e) { return null; } };
+  const rset = (k, v) => { try { v == null ? raw.rem.call(ls, k) : raw.set.call(ls, k, v); } catch (e) {} };
+  let auth = (() => { try { return JSON.parse(rget('karAuth') || 'null'); } catch (e) { return null; } })();
+  let queue = new Set((() => { try { return JSON.parse(rget('karSyncQ') || '[]'); } catch (e) { return []; } })());
+  let since = rget('karSyncSince') || '';
+  let timer = null, busy = null, refreshing = null, lastOk = null, lastErr = '', waiting = false;
+  const subs = [];
+  const tell = () => subs.forEach(f => { try { f(); } catch (e) {} });
+
+  if (on && ls) {
+    Storage.prototype.setItem = function (k, v) {
+      const old = this === ls ? raw.get.call(this, k) : null;
+      raw.set.call(this, k, v);
+      if (this === ls && SYNC(k) && old !== String(v)) mark(k);
+    };
+    Storage.prototype.removeItem = function (k) {
+      const had = this === ls && raw.get.call(this, k) != null;
+      raw.rem.call(this, k);
+      if (had && SYNC(k)) mark(k);
+    };
+  }
+  function mark(k) {
+    if (!auth) return;   // niet ingelogd: niets bijhouden, bij inloggen wint wat online staat
+    queue.add(k); rset('karSyncQ', JSON.stringify([...queue])); tell();
+    clearTimeout(timer); timer = setTimeout(() => sync(), 1200);
+  }
+  function setAuth(j) {
+    auth = { at: j.access_token, rt: j.refresh_token, exp: j.expires_at || Math.floor(Date.now() / 1000) + (j.expires_in || 3600), email: (j.user && j.user.email) || (auth && auth.email) || '' };
+    rset('karAuth', JSON.stringify(auth));
+  }
+  async function token(body, grant) {
+    const r = await fetch(CFG.url + '/auth/v1/token?grant_type=' + grant, { method: 'POST', headers: { apikey: CFG.key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(j.error_description || j.msg || j.message || ('fout ' + r.status)); e.status = r.status; throw e; }
+    return j;
+  }
+  function refresh() {
+    if (!refreshing) refreshing = token({ refresh_token: auth.rt }, 'refresh_token')
+      .then(setAuth)
+      .catch(e => { if (e.status && e.status < 500) { auth = null; rset('karAuth', null); tell(); } throw e; })
+      .finally(() => { refreshing = null; });
+    return refreshing;
+  }
+  async function call(path, opt = {}, again = true) {
+    if (!auth) throw new Error('niet ingelogd');
+    if (auth.exp < Date.now() / 1000 + 60) await refresh();
+    const r = await fetch(CFG.url + path, { ...opt, headers: { apikey: CFG.key, Authorization: 'Bearer ' + auth.at, 'Content-Type': 'application/json', ...(opt.headers || {}) } });
+    if (r.status === 401 && again) { await refresh(); return call(path, opt, false); }
+    const txt = await r.text();
+    if (!r.ok) throw new Error('fout ' + r.status + ' ' + txt.slice(0, 160));
+    return txt ? JSON.parse(txt) : null;
+  }
+  async function push() {
+    if (!queue.size) return;
+    const keys = [...queue], sent = {};
+    const rows = keys.map(k => { const s = rget(k); sent[k] = s; let v = null; try { v = s == null ? null : JSON.parse(s); } catch (e) { v = s; } return { key: k, value: v }; });
+    await call('/rest/v1/kar_state?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows) });
+    for (const k of keys) if (rget(k) === sent[k]) queue.delete(k);   // ondertussen weer veranderd: volgende keer mee
+    rset('karSyncQ', JSON.stringify([...queue]));
+  }
+  async function pull() {
+    const rows = await call('/rest/v1/kar_state?select=key,value,updated_at&order=updated_at.asc' + (since ? '&updated_at=gt.' + encodeURIComponent(since) : ''));
+    let changed = false;
+    for (const r of rows || []) {
+      if (!queue.has(r.key)) {
+        const v = r.value == null ? null : JSON.stringify(r.value);
+        if (rget(r.key) !== v) { rset(r.key, v); changed = true; }
+      }
+      since = r.updated_at;
+    }
+    rset('karSyncSince', since);
+    return changed;
+  }
+  function sync() {
+    if (!on || !auth) return Promise.resolve();
+    if (busy) return busy;
+    busy = (async () => {
+      try {
+        await push();
+        const changed = await pull();
+        if ((changed || waiting) && window.KarApp) waiting = !window.KarApp.reload();
+        lastOk = new Date(); lastErr = '';
+      } catch (e) { lastErr = navigator.onLine === false ? 'geen internet' : e.message; }
+      finally { busy = null; tell(); }
+    })();
+    return busy;
+  }
+  async function login(user, pw) {
+    const u = String(user || '').trim().toLowerCase();
+    const email = u.includes('@') ? u : u + DOMAIN;
+    setAuth(await token({ email, password: pw }, 'password'));
+    since = ''; rset('karSyncSince', ''); queue.clear(); rset('karSyncQ', '[]');
+    // wat online al staat wint; wat alleen op deze pc staat (bijv. ingevulde glassoorten) gaat online
+    const have = new Set(((await call('/rest/v1/kar_state?select=key')) || []).map(r => r.key));
+    for (let i = 0; i < ls.length; i++) { const k = ls.key(i); if (SYNC(k) && !have.has(k)) queue.add(k); }
+    rset('karSyncQ', JSON.stringify([...queue]));
+    if (window.KarApp) waiting = true;
+    await sync();
+    return email;
+  }
+  function logout() { auth = null; rset('karAuth', null); tell(); }
+  const userName = () => auth ? auth.email.replace(DOMAIN, '') : '';
+  if (on) {
+    setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 30000);
+    window.addEventListener('focus', () => sync());
+    window.addEventListener('online', () => sync());
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
+  }
+  return { on, sync, login, logout, userName, sub: f => subs.push(f), state: () => ({ in: !!auth, pending: queue.size, lastOk, lastErr }) };
+})();
+</script>
 <script>/**
  * @licstart The following is the entire license notice for the
  * JavaScript code in this page
@@ -658,6 +782,8 @@ function maxWeek(){ let m = -1; const all = [data.batch, ...(lsGet(K('karEnds'))
 const keepIt = (batch, t, mw) => { const o = ordOf(batch); return o && mw >= 0 ? wkOf(o) >= mw - 1 : (!t || Date.now() - t < KEEP); };
 const purge = list => { const mw = maxWeek(); return list.filter(x => keepIt(x.batch, x.t, mw)); };
 function saveEnd(batch, half, kar){
+  const was = (lsGet(K('karEnds')) || []).find(x => x.batch === batch);
+  if (was && was.half === half && was.kar === kar) return;   // niets veranderd: niet opnieuw wegschrijven
   const ends = purge(lsGet(K('karEnds')) || []).filter(x => x.batch !== batch);
   ends.push({ batch, half, kar, t: Date.now() }); lsSet(K('karEnds'), ends.slice(-60));
 }
@@ -805,22 +931,26 @@ function layoutKeep(){
   const b = data.batch; if (!b || !last) return;
   const m = lsGet(K('karLayouts')) || {}, mw = maxWeek();
   for (const k of Object.keys(m)) if (!keepIt(k, m[k].t, mw)) delete m[k];
-  if (manual) m[b] = { sig: data.sig || '', data, last, t: Date.now() }; else delete m[b];
+  if (manual) { const old = m[b]; if (old && JSON.stringify([old.sig, old.data, old.last]) === JSON.stringify([data.sig || '', data, last])) return; m[b] = { sig: data.sig || '', data, last, t: Date.now() }; }
+  else if (m[b]) delete m[b]; else return;
   lsSet(K('karLayouts'), m);
 }
 function saveTab(){ layoutKeep(); lsSet(K('karData'), data.rows.length ? { data, last: manual ? last : null, msg: $('msg').textContent, sample: $('sample').textContent } : null); }
+let hold = false;   // tijdens terugzetten niets wegschrijven
 function openTab(){
+  hold = true;
   const t = lsGet(K('karData'));
   data = t && t.data ? t.data : { batch:'', date:'', rows:[] };
   $('msg').textContent = t ? t.msg || '' : ''; $('sample').textContent = t ? t.sample || '' : '';
   if (!t && prof === 'float1' && SAMPLE.rows && SAMPLE.rows.length) loadSample();
   else applyStart(data.batch || '');
   render();
-  if (t && t.last && t.last.carts) { last = t.last; manual = true; sel = null; draw(); }
+  if (t && t.last && t.last.carts) { last = t.last; manual = true; sel = null; }
+  hold = false; draw();
 }
 function draw(){
-  saveTab();
-  if (data.rows.length) saveEnd(data.batch || '', !!last.endsHalf, last.carts.length);
+  if (!hold) saveTab();
+  if (!hold && data.rows.length) saveEnd(data.batch || '', !!last.endsHalf, last.carts.length);
   // gedeelde karren: begin op de halve kar van het vorige werk, of eindig zelf met een halve kar
   const prevW = startHalf && !spoed ? prevEnd(data.batch || '') : null;
   const share = (c, i) => {
@@ -1025,6 +1155,43 @@ document.querySelector('.profs').addEventListener('click', e => {
   $('dlg').hidden = true; $('dlg2').hidden = true;
   loadProf(); fillSet(); openTab();
 });
+// ---- voor de online koppeling: andere pc heeft iets veranderd, of ingelogd op een tafel ----
+const busy = () => sel || !$('dlg').hidden || !$('dlg2').hidden || (document.activeElement && document.activeElement.closest && document.activeElement.closest('#set, .add, #tbl'));
+window.KarApp = {
+  reload(){ if (busy()) return false; loadProf(); fillSet(); openTab(); return true; },
+  setProf(p){ if (!PROFS[p]) return; prof = p; try { localStorage.setItem('karProf', prof); } catch(err) {} $('dlg').hidden = true; $('dlg2').hidden = true; loadProf(); fillSet(); openTab(); }
+};
+// ---- inloggen voor de online koppeling ----
+if (KarSync.on) {
+  $('sync').hidden = false;
+  const tblOf = u => /gelaagd\s*2|gel2/.test(u) ? 'gel2' : /gelaagd|gel1/.test(u) ? 'gel1' : /float/.test(u) ? 'float1' : null;
+  const tm = d => d.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
+  const info = () => {
+    const s = KarSync.state();
+    $('sbLogin').hidden = s.in; $('sbOut').hidden = $('sbNow').hidden = !s.in;
+    $('sbInfo').innerHTML = s.in ? `Ingelogd als <b>${esc(KarSync.userName())}</b> · ${s.lastErr ? `<span class="bad">niet bijgewerkt (${esc(s.lastErr)}), wordt later verstuurd</span>` : s.pending ? 'versturen…' : s.lastOk ? 'bijgewerkt om ' + tm(s.lastOk) : 'bijwerken…'}` : 'Log in om de karindeling met de andere pc\'s te delen.';
+  };
+  KarSync.sub(info); info();
+  $('sbLogin').addEventListener('submit', async e => {
+    e.preventDefault(); $('sbInfo').textContent = 'Bezig met inloggen…';
+    try {
+      await KarSync.login($('sbU').value, $('sbP').value); $('sbP').value = '';
+      const t = tblOf(KarSync.userName()); if (t) window.KarApp.setProf(t);
+    } catch (err) { $('sbInfo').innerHTML = `<span class="bad">${esc(/invalid|credentials/i.test(err.message) ? 'Gebruikersnaam of wachtwoord klopt niet.' : 'Inloggen lukte niet: ' + err.message)}</span>`; }
+  });
+  $('sbOut').addEventListener('click', () => KarSync.logout());
+  $('sbNow').addEventListener('click', () => KarSync.sync());
+  setTimeout(() => KarSync.sync(), 0);
+}
+const pst = document.createElement('style'); document.head.appendChild(pst);
+function doPrint(mode){
+  document.body.classList.toggle('plab', mode === 'lab');
+  pst.textContent = mode === 'lab' ? '@page{size:99mm 120mm;margin:0}' : '@page{size:A4;margin:10mm}';
+  setTimeout(() => window.print(), 50);
+}
+window.addEventListener('afterprint', () => document.body.classList.remove('plab'));
+$('prt').addEventListener('click', () => doPrint('karren'));
+$('prtLab').addEventListener('click', () => doPrint('lab'));
 loadProf(); fillSet(); openTab();
 }
 </script>
