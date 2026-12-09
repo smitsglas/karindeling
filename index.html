@@ -141,6 +141,7 @@ pre{overflow-x:auto}
   <h1>Karindeling glas</h1>
   <button type="button" id="inst" hidden style="float:right;background:#16210f">Installeren</button>
   <div class="mut" id="meta">Laad de karlijst (PDF) en zie per kar welke nummers samen op één zijde kunnen.</div>
+  <div class="mut" id="upd" hidden></div>
   <div id="sync" hidden>
     <form id="sbLogin"><input id="sbU" placeholder="gebruikersnaam" autocomplete="username" autocapitalize="off" aria-label="Gebruikersnaam"><input id="sbP" type="password" placeholder="wachtwoord" autocomplete="current-password" aria-label="Wachtwoord"><button>Inloggen</button></form>
     <span id="sbInfo"></span><button type="button" class="ghost" id="sbNow" hidden>Nu bijwerken</button><button type="button" class="ghost" id="sbOut" hidden>Uitloggen</button>
@@ -610,7 +611,7 @@ const KarSync = (() => {
   let auth = (() => { try { return JSON.parse(rget('karAuth') || 'null'); } catch (e) { return null; } })();
   let queue = new Set((() => { try { return JSON.parse(rget('karSyncQ') || '[]'); } catch (e) { return []; } })());
   let since = rget('karSyncSince') || '';
-  let nIn = 0, nOut = 0, timer = null, busy = null, refreshing = null, lastOk = null, lastErr = '', waiting = false;
+  let nIn = 0, nOut = 0, timer = null, busy = null, refreshing = null, lastOk = (() => { const t = +rget('karSyncOk'); return t ? new Date(t) : null; })(), lastErr = '', waiting = false;
   const subs = [];
   const tell = () => subs.forEach(f => { try { f(); } catch (e) {} });
 
@@ -699,7 +700,7 @@ const KarSync = (() => {
         await push();
         const changed = await pull();
         if ((changed || waiting) && window.KarApp) waiting = !window.KarApp.reload();
-        lastOk = new Date(); lastErr = '';
+        lastOk = new Date(); lastErr = ''; rset('karSyncOk', String(+lastOk));
       } catch (e) { lastErr = navigator.onLine === false ? 'geen internet' : e.message; }
       finally { busy = null; tell(); }
     })();
@@ -1239,7 +1240,12 @@ if (KarSync.on) {
     $('sbLogin').hidden = s.in; $('sbOut').hidden = $('sbNow').hidden = !s.in;
     $('sbInfo').innerHTML = s.in ? `Ingelogd als <b>${esc(KarSync.userName())}</b> · ${s.lastErr ? `<span class="bad">✗ niet bijgewerkt (${esc(s.lastErr)}), wordt later verstuurd</span>` : s.pending ? '<span class="busy">⟳</span>' : s.lastOk ? `<span class="ok" title="Bijgewerkt om ${tm(s.lastOk)}">✓</span>` : '<span class="busy">⟳</span>'}` : 'Log in om de karindeling met de andere pc\'s te delen.';
   };
-  KarSync.sub(info); info();
+  const upd = () => {
+    const s = KarSync.state();
+    $('upd').hidden = !(s.in && s.lastOk);
+    if (s.lastOk) $('upd').textContent = 'Laatst bijgewerkt: ' + s.lastOk.toLocaleDateString('nl-NL', { weekday: 'short', day: 'numeric', month: 'short' }) + ' om ' + tm(s.lastOk);
+  };
+  KarSync.sub(info); KarSync.sub(upd); info(); upd();
   $('sbLogin').addEventListener('submit', async e => {
     e.preventDefault(); $('sbInfo').textContent = 'Bezig met inloggen…';
     try {
