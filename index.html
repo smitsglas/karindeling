@@ -799,7 +799,16 @@ function askThick(){
   $('dlg').dataset.key = x.key; $('dlg').hidden = false; $('dSplit').focus();
 }
 // ---- elke tafel eigen lijst en eigen indeling (ook na herstarten) ----
-function saveTab(){ lsSet(K('karData'), data.rows.length ? { data, last: manual ? last : null, msg: $('msg').textContent, sample: $('sample').textContent } : null); }
+// met de hand geschoven indeling per werk onthouden: dezelfde PDF opnieuw laden geeft die indeling terug
+const sigOf = rows => rows.map(r => [r.nr, r.type, r.qty, r.w, r.h].join('|')).join(';');
+function layoutKeep(){
+  const b = data.batch; if (!b || !last) return;
+  const m = lsGet(K('karLayouts')) || {}, mw = maxWeek();
+  for (const k of Object.keys(m)) if (!keepIt(k, m[k].t, mw)) delete m[k];
+  if (manual) m[b] = { sig: data.sig || '', data, last, t: Date.now() }; else delete m[b];
+  lsSet(K('karLayouts'), m);
+}
+function saveTab(){ layoutKeep(); lsSet(K('karData'), data.rows.length ? { data, last: manual ? last : null, msg: $('msg').textContent, sample: $('sample').textContent } : null); }
 function openTab(){
   const t = lsGet(K('karData'));
   data = t && t.data ? t.data : { batch:'', date:'', rows:[] };
@@ -904,9 +913,13 @@ async function readPdf(file){
     for (let p = 1; p <= doc.numPages; p++){ const tc = await (await doc.getPage(p)).getTextContent(); lines = lines.concat(KarCore.itemsToLines(tc.items)); }
     const d = KarCore.parseLines(lines);
     if (!d.rows.length){ msg.textContent = 'Geen posities gevonden. Is dit de karlijst (niet de stickers)?'; return; }
-    data = d; $('sample').textContent = ''; applyStart(d.batch || '');
-    msg.textContent = `${file.name}: ${d.rows.length} regels, ${d.rows.reduce((t, r) => t + r.qty, 0)} ruiten ingelezen.`;
+    d.sig = sigOf(d.rows);
+    const kept = d.batch ? (lsGet(K('karLayouts')) || {})[d.batch] : null;
+    const same = kept && kept.sig === d.sig && kept.last && kept.last.carts;
+    data = same ? { ...kept.data, sig: d.sig } : d; $('sample').textContent = ''; applyStart(d.batch || '');
+    msg.textContent = `${file.name}: ${d.rows.length} regels, ${d.rows.reduce((t, r) => t + r.qty, 0)} ruiten ingelezen.` + (same ? ' Je eigen indeling van dit werk is teruggezet.' : '');
     render();
+    if (same) { $('dlg').hidden = true; last = kept.last; manual = true; sel = null; draw(); }
   } catch(e){ msg.textContent = 'Kon de PDF niet lezen: ' + e.message; }
 }
 
