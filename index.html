@@ -81,6 +81,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 #labs[data-k=s] .lab .k{font-size:11pt;border-width:1pt;border-radius:2pt;padding:0 4pt;margin-bottom:1mm}
 .lab .n{font-size:48pt;font-weight:700;white-space:nowrap}
 .lab .t{font-size:25pt;margin-top:1.5mm;white-space:nowrap}
+.lab .x{font-size:8pt;font-weight:700;font-style:italic;white-space:nowrap;margin-bottom:.6mm;padding:0 2pt;border-bottom:.8pt solid #000}
 .lab .q{font-size:20pt;font-weight:700;margin-top:.5mm}
 .lab.mix .n{font-size:48pt}.lab.mix .t{font-size:19pt;margin-top:.5mm}.lab.mix .o{font-size:19pt;margin-top:1mm}
 .lab .o{font-size:23pt;font-style:italic;margin-top:1mm;white-space:nowrap}
@@ -656,9 +657,9 @@ const wkOf = o => o.yy * 53 + o.ww;
 function maxWeek(){ let m = -1; const all = [data.batch, ...(lsGet(K('karEnds')) || []).map(x => x.batch)]; for (const b of all) { const o = ordOf(b); if (o) m = Math.max(m, wkOf(o)); } return m; }
 const keepIt = (batch, t, mw) => { const o = ordOf(batch); return o && mw >= 0 ? wkOf(o) >= mw - 1 : (!t || Date.now() - t < KEEP); };
 const purge = list => { const mw = maxWeek(); return list.filter(x => keepIt(x.batch, x.t, mw)); };
-function saveEnd(batch, half){
+function saveEnd(batch, half, kar){
   const ends = purge(lsGet(K('karEnds')) || []).filter(x => x.batch !== batch);
-  ends.push({ batch, half, t: Date.now() }); lsSet(K('karEnds'), ends.slice(-60));
+  ends.push({ batch, half, kar, t: Date.now() }); lsSet(K('karEnds'), ends.slice(-60));
 }
 // vorig werk = hoogste werknummer onder dit nummer (spoedorders tellen niet); zonder werknummer: laatst gebruikte lijst
 function prevEnd(batch){
@@ -798,12 +799,19 @@ function askThick(){
   $('dlg').dataset.key = x.key; $('dlg').hidden = false; $('dSplit').focus();
 }
 function draw(){
-  if (data.rows.length) saveEnd(data.batch || '', !!last.endsHalf);
+  if (data.rows.length) saveEnd(data.batch || '', !!last.endsHalf, last.carts.length);
+  // gedeelde karren: begin op de halve kar van het vorige werk, of eindig zelf met een halve kar
+  const prevW = startHalf && !spoed ? prevEnd(data.batch || '') : null;
+  const share = (c, i) => {
+    if (c.some(s => s.occupied)) { const L = 'ABCDEF'[c.findIndex(s => s.occupied)] || 'A'; return { lab: `½ kar · ${L}: vorige werk`, head: `zijde ${L}: vorige werk${prevW ? ' ' + codeOf(prevW.batch) + (prevW.kar ? ' (kar ' + prevW.kar + ')' : '') : ''}` }; }
+    if (i === last.carts.length - 1 && last.endsHalf && !spoed) { const L = 'ABCDEF'[c.findIndex(s => !s.occupied && !s.entries.length)] || 'B'; return { lab: `½ kar · ${L}: volgende werk`, head: `zijde ${L}: volgende werk` }; }
+    return null;
+  };
   const filled = last.sides.filter(s => s.entries.length);
   const flatN = filled.filter(s => s.flat).length;
   $('meta').textContent = data.batch ? `Karlijst ${data.batch}${data.date ? ' · ' + data.date : ''}` : 'Geen lijst geladen.';
   $('sum').innerHTML = [[last.carts.length,'karren'],[filled.length,'zijden'],[flatN,'zijden plat'],[filled.length - flatN,'zijden rechtop'],[last.pieces,'ruiten'],[kg(last.kg),'totaal gewicht']].map(([b,s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('');
-  $('carts').innerHTML = last.carts.length ? last.carts.map((c, i) => `<article class="cart"><h3><span>Kar ${i + 1} <span class="gt">${c.some(s => s.occupied) ? 'halve kar · ' : ''}kan weg na ${esc(c.ready)}</span></span>${c.clash && c.clash.length ? `<span class="warn" style="flex-basis:100%;font-size:14px">Let op: ${esc(c.clash.join(', '))} ligt plat op beide zijden van deze kar</span>` : ''}<small>${kg(c.reduce((t, s) => t + s.kg, 0))}${c.length === 2 && !c.some(s => s.occupied) ? ' · verschil ' + kg(Math.abs(c[0].kg - c[1].kg)) : ''}</small></h3>${c.map((sd, j) => sideHTML(sd, 'ABCDEF'[j] || j + 1, i, j)).join('')}</article>`).join('') : '<p class="mut">Nog geen posities. Laad een karlijst-PDF.</p>';
+  $('carts').innerHTML = last.carts.length ? last.carts.map((c, i) => `<article class="cart"><h3><span>Kar ${i + 1} <span class="gt">${share(c, i) ? 'halve kar · ' + esc(share(c, i).head) + ' · ' : ''}kan weg na ${esc(c.ready)}</span></span>${c.clash && c.clash.length ? `<span class="warn" style="flex-basis:100%;font-size:14px">Let op: ${esc(c.clash.join(', '))} ligt plat op beide zijden van deze kar</span>` : ''}<small>${kg(c.reduce((t, s) => t + s.kg, 0))}${c.length === 2 && !c.some(s => s.occupied) ? ' · verschil ' + kg(Math.abs(c[0].kg - c[1].kg)) : ''}</small></h3>${c.map((sd, j) => sideHTML(sd, 'ABCDEF'[j] || j + 1, i, j)).join('')}</article>`).join('') : '<p class="mut">Nog geen posities. Laad een karlijst-PDF.</p>';
   $('tbl').tBodies[0].innerHTML = data.rows.map((r, i) => {
     const auto = KarCore.isFlat({...r, mode:'auto'}, set) ? 'plat' : 'rechtop';
     return `<tr><td><b>${esc(r.nr)}</b></td><td>${esc(r.type)}</td><td class="n">${r.qty}</td><td class="n">${r.w} × ${r.h}<br><small class="mut">${KarCore.paneKg(r).toLocaleString('nl-NL', {maximumFractionDigits: 1})} kg/ruit</small></td><td class="n">${kg(r.kg)}</td><td><select data-i="${i}"><option value="auto"${r.mode==='auto'?' selected':''}>auto (${auto})</option><option value="up"${r.mode==='up'?' selected':''}>rechtop</option><option value="flat"${r.mode==='flat'?' selected':''}>plat</option></select>${(() => { const o = overList.find(x => x.key === r.nr + '|' + r.type); if (!o) return ''; const d = decGet()[o.key]; return `<br><select data-thick="${esc(o.key)}" aria-label="Stapel ${esc(r.nr)} dikker dan ${set.maxThick} mm" style="margin-top:4px"><option value=""${d ? '' : ' selected'}>${String(o.mm).replace('.', ',')} mm: kiezen…</option><option value="split"${d === 'split' ? ' selected' : ''}>${o.parts} losse zijden (${o.counts.join('+')})</option><option value="same"${d === 'same' ? ' selected' : ''}>${o.even.length} stapels op 1 zijde (${o.even.join('+')})</option><option value="one"${d === 'one' ? ' selected' : ''}>toch 1 stapel (${o.qty}×)</option></select>`; })()}</td><td><button type="button" class="ghost" data-del="${i}" aria-label="Verwijder ${esc(r.nr)}">×</button></td></tr>`;
@@ -812,11 +820,11 @@ function draw(){
   const order = String(data.batch || '').replace(/\s*\(Batch.*$/i, '');
   const labs = [];
   last.carts.forEach((c, i) => c.forEach((sd, j) => {
-    const k = `Kar ${i + 1} · ${'ABCDEF'[j] || j + 1}`, seen = new Map();
+    const k = `Kar ${i + 1} · ${'ABCDEF'[j] || j + 1}`, seen = new Map(), sh = share(c, i);
     for (const st of (sd.flat ? sd.stacks : sd.layers.flatMap(l => l.stacks))) {
       // gemengde stapel: één sticker met alle soorten en aantallen (bijv. 1+1)
       const id = st.nr + '|' + st.parts.map(x => x.type).join('+') + '|' + (st.flat ? 'p' : 'r') + (st.parts.length > 1 ? '|' + st.id : '');
-      if (!seen.has(id)) seen.set(id, { k: `${k} · ${st.flat ? 'plat' : 'recht'}`, n: st.nr, o: order, parts: st.parts.map(x => ({ type: x.type, qty: 0 })) });
+      if (!seen.has(id)) seen.set(id, { k: `${k} · ${st.flat ? 'plat' : 'recht'}`, x: sh ? sh.lab : '', n: st.nr, o: order, parts: st.parts.map(x => ({ type: x.type, qty: 0 })) });
       const l = seen.get(id); st.parts.forEach((x, m) => l.parts[m].qty += x.qty);
     }
     [...seen.values()].sort((a, b) => a.n.localeCompare(b.n, 'nl', { numeric: true })).forEach(l => labs.push(l));
@@ -825,8 +833,8 @@ function draw(){
   for (let i = 0; i < labs.length; i += 4) sheets.push(labs.slice(i, i + 4));
   $('labCnt').textContent = labs.length ? `(${labs.length} stuks, ${sheets.length} vel)` : '';
   const labHTML = l => l.parts.length > 1
-    ? `<div class="lab mix"><span class="k">${esc(l.k)}</span><span class="n">${esc(l.n)}</span>${l.parts.map(x => `<span class="t">${x.qty}× ${esc(x.type)}</span>`).join('')}<span class="o">${esc(l.o)}</span></div>`
-    : `<div class="lab"><span class="k">${esc(l.k)}</span><span class="n">${esc(l.n)}</span><span class="t">${l.parts[0].qty}× ${esc(l.parts[0].type)}</span><span class="o">${esc(l.o)}</span></div>`;
+    ? `<div class="lab mix">${l.x ? `<span class="x">${esc(l.x)}</span>` : ''}<span class="k">${esc(l.k)}</span><span class="n">${esc(l.n)}</span>${l.parts.map(x => `<span class="t">${x.qty}× ${esc(x.type)}</span>`).join('')}<span class="o">${esc(l.o)}</span></div>`
+    : `<div class="lab">${l.x ? `<span class="x">${esc(l.x)}</span>` : ''}<span class="k">${esc(l.k)}</span><span class="n">${esc(l.n)}</span><span class="t">${l.parts[0].qty}× ${esc(l.parts[0].type)}</span><span class="o">${esc(l.o)}</span></div>`;
   $('labs').dataset.k = set.karSize || 'm';
   $('labs').innerHTML = sheets.map((sh, i) => `<div class="sheet${i ? '' : ' cut'}">${sh.map(labHTML).join('')}</div>`).join('');
   // te lang nummer of te veel regels: tekst stap voor stap kleiner tot hij binnen de vrije rand past
