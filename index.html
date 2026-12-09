@@ -130,7 +130,7 @@ td select{font:15px Archivo,sans-serif;min-height:36px;border-radius:6px;border:
 #msg{min-height:1.5em;font-weight:600}
 pre{overflow-x:auto}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 10px;padding-inline-start:8.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mut)}.stack td:empty{display:none}}
-#sync{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 0}#sync[hidden]{display:none}#sbLogin{display:flex;flex-wrap:wrap;gap:6px}#sbLogin[hidden]{display:none}#sbLogin input{font:inherit;padding:7px 10px;border-radius:8px;border:1px solid #9bb08a;min-width:0;width:170px}#sbInfo{font-size:14px}#sbInfo b{font-weight:700}#sbInfo .bad{color:#b3261e;font-weight:700}
+#sync{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 0}#sync[hidden]{display:none}#sbLogin{display:flex;flex-wrap:wrap;gap:6px}#sbLogin[hidden]{display:none}#sbLogin input{font:inherit;padding:7px 10px;border-radius:8px;border:1px solid #9bb08a;min-width:0;width:170px}#sbInfo{font-size:14px}#sbInfo b{font-weight:700}#sbInfo .bad{color:#b3261e;font-weight:700}#sbInfo .ok{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#1f5f4e;color:#fff;font-weight:700;font-size:14px;vertical-align:-5px}#sbInfo .busy{display:inline-block;font-weight:700;animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 @media print{body.plab>*{display:none!important}body.plab #labSec{display:block!important;padding:0!important}body.plab #labSec .bar,body.plab #labSec p{display:none!important}body.plab #labs{display:block;gap:0}body.plab .sheet{box-shadow:none;break-after:page;page-break-after:always}body.plab .sheet:last-child{break-after:auto}#labSec{display:none!important}body.plab #labSec{display:block!important}#mv{display:none!important}.st.sel{outline:0}.top .in,.bar button,.bar .mut,#tbl,.add,#sample,.band:last-of-type{display:none!important}.top{background:none}.cart{break-inside:avoid;border:1px solid #999}body{background:#fff;color:#000}.carts{grid-template-columns:1fr 1fr}.st,.rack{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -596,6 +596,9 @@ const KarSync = (() => {
   const raw = { get: Storage.prototype.getItem, set: Storage.prototype.setItem, rem: Storage.prototype.removeItem };
   const rget = k => { try { return raw.get.call(ls, k); } catch (e) { return null; } };
   const rset = (k, v) => { try { v == null ? raw.rem.call(ls, k) : raw.set.call(ls, k, v); } catch (e) {} };
+  // zelfde inhoud, andere volgorde (de database sorteert de velden) telt niet als wijziging
+  const canon = v => v === null || typeof v !== 'object' ? JSON.stringify(v) : Array.isArray(v) ? '[' + v.map(canon).join(',') + ']' : '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
+  const canonS = s => { if (s == null) return 'null'; try { return canon(JSON.parse(s)); } catch (e) { return String(s); } };
   let auth = (() => { try { return JSON.parse(rget('karAuth') || 'null'); } catch (e) { return null; } })();
   let queue = new Set((() => { try { return JSON.parse(rget('karSyncQ') || '[]'); } catch (e) { return []; } })());
   let since = rget('karSyncSince') || '';
@@ -607,7 +610,7 @@ const KarSync = (() => {
     Storage.prototype.setItem = function (k, v) {
       const old = this === ls ? raw.get.call(this, k) : null;
       raw.set.call(this, k, v);
-      if (this === ls && SYNC(k) && old !== String(v)) mark(k);
+      if (this === ls && SYNC(k) && old !== String(v) && canonS(old) !== canonS(String(v))) mark(k);
     };
     Storage.prototype.removeItem = function (k) {
       const had = this === ls && raw.get.call(this, k) != null;
@@ -673,7 +676,7 @@ const KarSync = (() => {
     for (const r of rows || []) {
       if (!queue.has(r.key)) {
         const v = r.value == null ? null : JSON.stringify(r.value);
-        if (rget(r.key) !== v) { rset(r.key, v); changed = true; }
+        if (canonS(rget(r.key)) !== canon(r.value == null ? null : r.value)) { rset(r.key, v); changed = true; }
       }
       since = r.updated_at;
     }
@@ -1182,7 +1185,7 @@ if (KarSync.on) {
   const info = () => {
     const s = KarSync.state();
     $('sbLogin').hidden = s.in; $('sbOut').hidden = $('sbNow').hidden = !s.in;
-    $('sbInfo').innerHTML = s.in ? `Ingelogd als <b>${esc(KarSync.userName())}</b> · ${s.lastErr ? `<span class="bad">niet bijgewerkt (${esc(s.lastErr)}), wordt later verstuurd</span>` : s.pending ? 'versturen…' : s.lastOk ? 'bijgewerkt om ' + tm(s.lastOk) : 'bijwerken…'}` : 'Log in om de karindeling met de andere pc\'s te delen.';
+    $('sbInfo').innerHTML = s.in ? `Ingelogd als <b>${esc(KarSync.userName())}</b> · ${s.lastErr ? `<span class="bad">✗ niet bijgewerkt (${esc(s.lastErr)}), wordt later verstuurd</span>` : s.pending ? '<span class="busy">⟳</span>' : s.lastOk ? `<span class="ok" title="Bijgewerkt om ${tm(s.lastOk)}">✓</span>` : '<span class="busy">⟳</span>'}` : 'Log in om de karindeling met de andere pc\'s te delen.';
   };
   KarSync.sub(info); info();
   $('sbLogin').addEventListener('submit', async e => {
