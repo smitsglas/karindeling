@@ -141,8 +141,8 @@ pre{overflow-x:auto}
   <div class="mut" id="meta">Laad de karlijst (PDF) en zie per kar welke nummers samen op één zijde kunnen.</div>
   <div class="in">
     <label class="drop" id="drop">
-      <strong>Karlijst-PDF hierheen slepen</strong>
-      <span class="mut">of tik om een bestand te kiezen. Een nieuwe lijst vervangt de oude vanzelf.</span>
+      <strong>Karlijst-PDF voor <span class="profName"></span> hierheen slepen</strong>
+      <span class="mut">of tik om een bestand te kiezen. Een nieuwe lijst vervangt de oude van deze tafel; de andere tafels houden hun eigen lijst.</span>
       <input type="file" id="file" accept="application/pdf,.pdf" hidden>
       <span id="msg"></span>
     </label>
@@ -798,7 +798,19 @@ function askThick(){
   $('dlgN').textContent = rest > 0 ? `Daarna nog ${rest} ${rest === 1 ? 'nummer' : 'nummers'} om te kiezen. Je kunt dit later wijzigen in de tabel met posities.` : 'Je kunt dit later wijzigen in de tabel met posities.';
   $('dlg').dataset.key = x.key; $('dlg').hidden = false; $('dSplit').focus();
 }
+// ---- elke tafel eigen lijst en eigen indeling (ook na herstarten) ----
+function saveTab(){ lsSet(K('karData'), data.rows.length ? { data, last: manual ? last : null, msg: $('msg').textContent, sample: $('sample').textContent } : null); }
+function openTab(){
+  const t = lsGet(K('karData'));
+  data = t && t.data ? t.data : { batch:'', date:'', rows:[] };
+  $('msg').textContent = t ? t.msg || '' : ''; $('sample').textContent = t ? t.sample || '' : '';
+  if (!t && prof === 'float1' && SAMPLE.rows && SAMPLE.rows.length) loadSample();
+  else applyStart(data.batch || '');
+  render();
+  if (t && t.last && t.last.carts) { last = t.last; manual = true; sel = null; draw(); }
+}
 function draw(){
+  saveTab();
   if (data.rows.length) saveEnd(data.batch || '', !!last.endsHalf, last.carts.length);
   // gedeelde karren: begin op de halve kar van het vorige werk, of eindig zelf met een halve kar
   const prevW = startHalf && !spoed ? prevEnd(data.batch || '') : null;
@@ -811,7 +823,7 @@ function draw(){
   const flatN = filled.filter(s => s.flat).length;
   $('meta').textContent = data.batch ? `Karlijst ${data.batch}${data.date ? ' · ' + data.date : ''}` : 'Geen lijst geladen.';
   $('sum').innerHTML = [[last.carts.length,'karren'],[filled.length,'zijden'],[flatN,'zijden plat'],[filled.length - flatN,'zijden rechtop'],[last.pieces,'ruiten'],[kg(last.kg),'totaal gewicht']].map(([b,s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('');
-  $('carts').innerHTML = last.carts.length ? last.carts.map((c, i) => `<article class="cart"><h3><span>Kar ${i + 1} <span class="gt">${share(c, i) ? 'halve kar · ' + esc(share(c, i).head) + ' · ' : ''}kan weg na ${esc(c.ready)}</span></span>${c.clash && c.clash.length ? `<span class="warn" style="flex-basis:100%;font-size:14px">Let op: ${esc(c.clash.join(', '))} ligt plat op beide zijden van deze kar</span>` : ''}<small>${kg(c.reduce((t, s) => t + s.kg, 0))}${c.length === 2 && !c.some(s => s.occupied) ? ' · verschil ' + kg(Math.abs(c[0].kg - c[1].kg)) : ''}</small></h3>${c.map((sd, j) => sideHTML(sd, 'ABCDEF'[j] || j + 1, i, j)).join('')}</article>`).join('') : '<p class="mut">Nog geen posities. Laad een karlijst-PDF.</p>';
+  $('carts').innerHTML = !data.rows.length ? `<p class="mut">Nog geen lijst voor ${esc(PROFS[prof])}. Laad hierboven de karlijst-PDF van deze tafel.</p>` : last.carts.length ? last.carts.map((c, i) => `<article class="cart"><h3><span>Kar ${i + 1} <span class="gt">${share(c, i) ? 'halve kar · ' + esc(share(c, i).head) + ' · ' : ''}kan weg na ${esc(c.ready)}</span></span>${c.clash && c.clash.length ? `<span class="warn" style="flex-basis:100%;font-size:14px">Let op: ${esc(c.clash.join(', '))} ligt plat op beide zijden van deze kar</span>` : ''}<small>${kg(c.reduce((t, s) => t + s.kg, 0))}${c.length === 2 && !c.some(s => s.occupied) ? ' · verschil ' + kg(Math.abs(c[0].kg - c[1].kg)) : ''}</small></h3>${c.map((sd, j) => sideHTML(sd, 'ABCDEF'[j] || j + 1, i, j)).join('')}</article>`).join('') : '<p class="mut">Nog geen posities. Laad een karlijst-PDF.</p>';
   $('tbl').tBodies[0].innerHTML = data.rows.map((r, i) => {
     const auto = KarCore.isFlat({...r, mode:'auto'}, set) ? 'plat' : 'rechtop';
     return `<tr><td><b>${esc(r.nr)}</b></td><td>${esc(r.type)}</td><td class="n">${r.qty}</td><td class="n">${r.w} × ${r.h}<br><small class="mut">${KarCore.paneKg(r).toLocaleString('nl-NL', {maximumFractionDigits: 1})} kg/ruit</small></td><td class="n">${kg(r.kg)}</td><td><select data-i="${i}"><option value="auto"${r.mode==='auto'?' selected':''}>auto (${auto})</option><option value="up"${r.mode==='up'?' selected':''}>rechtop</option><option value="flat"${r.mode==='flat'?' selected':''}>plat</option></select>${(() => { const o = overList.find(x => x.key === r.nr + '|' + r.type); if (!o) return ''; const d = decGet()[o.key]; return `<br><select data-thick="${esc(o.key)}" aria-label="Stapel ${esc(r.nr)} dikker dan ${set.maxThick} mm" style="margin-top:4px"><option value=""${d ? '' : ' selected'}>${String(o.mm).replace('.', ',')} mm: kiezen…</option><option value="split"${d === 'split' ? ' selected' : ''}>${o.parts} losse zijden (${o.counts.join('+')})</option><option value="same"${d === 'same' ? ' selected' : ''}>${o.even.length} stapels op 1 zijde (${o.even.join('+')})</option><option value="one"${d === 'one' ? ' selected' : ''}>toch 1 stapel (${o.qty}×)</option></select>`; })()}</td><td><button type="button" class="ghost" data-del="${i}" aria-label="Verwijder ${esc(r.nr)}">×</button></td></tr>`;
@@ -997,19 +1009,10 @@ $('d2No').addEventListener('click', () => { const b = $('dlg2').dataset.batch; s
 document.querySelector('.profs').addEventListener('click', e => {
   const b = e.target.closest('[data-prof]'); if (!b || b.dataset.prof === prof) return;
   prof = b.dataset.prof; try { localStorage.setItem('karProf', prof); } catch(err) {}
-  loadProf(); fillSet(); applyStart(data.batch || ''); render();
+  $('dlg').hidden = true; $('dlg2').hidden = true;
+  loadProf(); fillSet(); openTab();
 });
-loadProf();
-const pst = document.createElement('style'); document.head.appendChild(pst);
-function doPrint(mode){
-  document.body.classList.toggle('plab', mode === 'lab');
-  pst.textContent = mode === 'lab' ? '@page{size:99mm 120mm;margin:0}' : '@page{size:A4;margin:10mm}';
-  setTimeout(() => window.print(), 50);
-}
-window.addEventListener('afterprint', () => document.body.classList.remove('plab'));
-$('prt').addEventListener('click', () => doPrint('karren'));
-$('prtLab').addEventListener('click', () => doPrint('lab'));
-fillSet(); render();
+loadProf(); fillSet(); openTab();
 }
 </script>
 
