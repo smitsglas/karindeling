@@ -1264,6 +1264,8 @@ if (KarSync.on) {
     setTimeout(() => { b.textContent = 'Nu bijwerken'; b.disabled = false; }, 2500);
   });
   setTimeout(() => KarSync.sync(), 0);
+  // bij openen altijd de tafel van de login
+  if (KarSync.state().in) { const t = tblOf(KarSync.userName()); if (t) { prof = t; try { localStorage.setItem('karProf', prof); } catch (err) {} } }
 }
 const pst = document.createElement('style'); document.head.appendChild(pst);
 function doPrint(mode){
