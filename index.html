@@ -185,7 +185,7 @@ pre{overflow-x:auto}
 <section class="band"><div class="wrap">
   <div class="sum" id="sum"></div>
   <div class="halfs">
-    <label class="half"><input type="checkbox" id="spoed"> <span><b>Spoedorder</b> — begint altijd met een hele kar en telt niet mee voor de volgende lijst</span></label>
+    <label class="half"><input type="checkbox" id="spoed"> <span><b>Spoedorder</b> — begint altijd met een hele kar en telt niet mee voor de volgende lijst <span id="spoedWhy" class="mut"></span></span></label>
     <label class="half" id="halfL"><input type="checkbox" id="half"> <span><b>Begin op een halve kar</b> — zijde A is al bezet, de eerste zijde gaat op B <span id="halfWhy" class="mut"></span></span></label>
   </div>
   <div class="bar"><h2 style="margin:0">Karren · <span class="profName"></span></h2><span style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="ghost" id="auto" hidden>Opnieuw automatisch indelen</button><button type="button" id="prt">Afdrukken</button><button type="button" id="copy">Kopieer lijst als tekst</button></span></div>
@@ -600,7 +600,7 @@ const KarSync = (() => {
   const CFG = {"url": "https://dszhytdnwelmdetgklva.supabase.co", "key": "sb_publishable_eG-v8MsDYulVem5ehULvBA_tgSBc__U"};
   const on = !!(CFG && CFG.url && CFG.key);
   const DOMAIN = '@karindeling.local';
-  const SYNC = k => /^kar(Set6|MyDefault|Ends|Starts|Data|Layouts):/.test(k) || k === 'karThickDec' || k === 'karSpoed';
+  const SYNC = k => /^kar(Set6|MyDefault|Ends|Starts|Data|Layouts):/.test(k) || k === 'karThickDec' || k === 'karSpoed' || k === 'karNoSpoed';
   const ls = (() => { try { return window.localStorage; } catch (e) { return null; } })();
   const raw = { get: Storage.prototype.getItem, set: Storage.prototype.setItem, rem: Storage.prototype.removeItem };
   const rget = k => { try { return raw.get.call(ls, k); } catch (e) { return null; } };
@@ -796,7 +796,10 @@ try { for (const n of ['karSet6', 'karMyDefault', 'karEnds', 'karStart']) { cons
 // oorspronkelijke instellingen per profiel: gelaagd begint met een lege snijvolgorde (zelf invullen en opslaan)
 const factory = () => prof === 'float1' ? { ...KarCore.DEFAULTS, thick: {} } : { ...KarCore.DEFAULTS, order: '', thick: {} };
 const spoedList = () => lsGet('karSpoed') || [];
-const isSpoed = b => spoedList().includes(b);
+// achter het werknummer iets anders dan (a), bijv. (b): automatisch spoedorder (zelf uitvinken kan)
+const autoSpoed = b => { const o = ordOf(b); return !!(o && o.sfx && o.sfx !== 'a'); };
+const noSpoed = () => lsGet('karNoSpoed') || [];
+const isSpoed = b => spoedList().includes(b) || (autoSpoed(b) && !noSpoed().includes(b));
 // einde (hele/halve kar) per lijst, in volgorde van gebruik; spoedorders tellen niet mee
 { const old = lsGet('karEnd'); if (old && !lsGet('karEnds:float1')) lsSet('karEnds:float1', [old]); }
 // ---- werknummer: 265029 = jaar 26, week 50, werk 29; bewaren: de week die we maken en de week ervoor ----
@@ -825,7 +828,7 @@ const follows = (end, me) => {
   const a = end && ordOf(end.batch); if (!a || !me) return true;
   if (a.code === me.code) return true;
   if (a.yy !== me.yy || a.ww !== me.ww || me.nn <= a.nn) return false;
-  const sp = new Set(spoedList().map(b => codeOf(b)));   // werknummers ertussen die spoedorders waren, tellen niet als ontbrekend
+  const sp = new Set([...spoedList(), ...(lsGet(K('karEnds')) || []).map(x => x.batch).filter(isSpoed)].map(b => codeOf(b)));   // werknummers ertussen die spoedorders waren, tellen niet als ontbrekend
   for (let n = a.nn + 1; n < me.nn; n++) if (!sp.has(a.code.slice(0, 4) + String(n).padStart(a.code.length - 4, '0'))) return false;
   return true;
 };
@@ -836,6 +839,7 @@ function startSet(b, v){ const m = startMap(); m[b] = { v, t: Date.now() }; lsSe
 const codeOf = b => (ordOf(b) || {}).code || b;
 function applyStart(batch){
   spoed = isSpoed(batch); $('halfWhy').textContent = '';
+  { const o = ordOf(batch); $('spoedWhy').textContent = spoed && autoSpoed(batch) && !spoedList().includes(batch) ? `(automatisch: (${o.sfx}) achter het werknummer)` : ''; }
   const st = startMap()[batch];
   if (spoed) startHalf = false;
   else if (st) startHalf = !!st.v;
@@ -1202,9 +1206,11 @@ $('copy').addEventListener('click', async () => {
 try { $('setD').open = localStorage.getItem('karSetOpen') === '1'; } catch(e) {}
 $('setD').addEventListener('toggle', () => { try { localStorage.setItem('karSetOpen', $('setD').open ? '1' : '0'); } catch(e) {} });
 $('spoed').addEventListener('change', () => {
-  const b = data.batch || '', l = spoedList().filter(x => x !== b);
-  spoed = $('spoed').checked; if (spoed) l.push(b);
-  lsSet('karSpoed', l.slice(-40));
+  const b = data.batch || '', l = spoedList().filter(x => x !== b), n = noSpoed().filter(x => x !== b);
+  spoed = $('spoed').checked;
+  if (spoed && !autoSpoed(b)) l.push(b);
+  if (!spoed && autoSpoed(b)) n.push(b);   // automatisch herkend maar toch geen spoedorder
+  lsSet('karSpoed', l.slice(-40)); lsSet('karNoSpoed', n.slice(-40));
   if (!spoed) { const m = startMap(); delete m[b]; lsSet(K('karStarts'), m); }
   applyStart(b); render();
 });
